@@ -24,11 +24,13 @@ function load() {
 }
 
 $("dl").addEventListener("click", () => {
-  const content = JSON.stringify({ exportado: new Date().toISOString(), version: chrome.runtime.getManifest().version, ua: navigator.userAgent, entradas: entries }, null, 1);
+  const content = JSON.stringify({ exported: new Date().toISOString(), version: chrome.runtime.getManifest().version, ua: navigator.userAgent, entries }, null, 1);
+  const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([content], { type: "application/json" }));
+  a.href = url;
   a.download = "soundsticker-log-" + new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".json";
   a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 });
 $("copy").addEventListener("click", async () => {
   await navigator.clipboard.writeText(JSON.stringify(entries, null, 1));

@@ -302,7 +302,7 @@
   W.publish = async function ({ webp, ogg, info }, { destino = "propio", abrirReenviar = true, onProgress } = {}) {
     const prog = onProgress || (() => {});
     W.hookWALogger();
-    if (!W.forceSoundStickers()) log("warn", "publicar:gating", "No se pudo activar la opción de stickers con sonido; el audio podría descartarse");
+    if (!W.forceSoundStickers()) log("warn", "publish:gating", "Could not unlock sound sticker flags locally; audio may be stripped by WhatsApp Web");
     prog("Finding chat…");
     const chat = destino === "abierto" ? W.getActiveChat() : await W.getSelfChat();
     if (!chat) throw new Error(destino === "abierto" ? "Open a chat first" : "Could not find your self chat");

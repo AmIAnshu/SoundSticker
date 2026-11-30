@@ -24,7 +24,7 @@
 
 ## Installation
 
-Works on **Chrome**, **Brave**, **Edge**, and other Chromium browsers.
+Works on **Chrome 111+**, **Brave**, **Edge**, **Opera**, **Vivaldi**, and **Arc** *(Firefox & Safari are unsupported due to missing WebP canvas / WebCodecs Opus encoding)*.
 
 1. Click the green **Code** button above → **Download ZIP**, then extract the folder.
 2. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).

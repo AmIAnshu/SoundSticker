@@ -29,6 +29,16 @@ const YT_HOSTS = new Set([
 
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
+async function fetchWithTimeout(fetchImpl, url, opts = {}, timeoutMs = 15000) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    return await fetchImpl(url, { ...opts, signal: ac.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Parse a YouTube timestamp query param like "45", "1m20s", "1h2m3s" into seconds.
  */
@@ -303,12 +313,17 @@ async function fetchSearchPageRaw(query, { apiParam = null, htmlSp = null, fetch
     const body = { context: { client: WEB_CLIENT }, query };
     if (apiParam) body.params = apiParam;
 
-    const res = await fetchImpl("https://www.youtube.com/youtubei/v1/search?prettyPrint=false&__waas=1", {
-      method: "POST",
-      credentials: "omit",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      "https://www.youtube.com/youtubei/v1/search?prettyPrint=false&__waas=1",
+      {
+        method: "POST",
+        credentials: "omit",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      15000
+    );
     if (res.ok) {
       const json = await res.json();
       const page = parseYouTubeSearchPage(json);
@@ -321,11 +336,16 @@ async function fetchSearchPageRaw(query, { apiParam = null, htmlSp = null, fetch
   // 2. Fallback: HTML GET search results page (never triggers CORS Origin rejection)
   const spPart = htmlSp ? `&sp=${htmlSp}` : "";
   const htmlUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en${spPart}`;
-  const res = await fetchImpl(htmlUrl, {
-    method: "GET",
-    credentials: "omit",
-    headers: { "Accept-Language": "en-US,en;q=0.9" },
-  });
+  const res = await fetchWithTimeout(
+    fetchImpl,
+    htmlUrl,
+    {
+      method: "GET",
+      credentials: "omit",
+      headers: { "Accept-Language": "en-US,en;q=0.9" },
+    },
+    15000
+  );
   if (!res.ok) {
     throw new Error(`YouTube search failed (HTTP ${res.status})`);
   }
@@ -386,15 +406,20 @@ export async function continueYouTubeSearch(continuationToken, { filter = "all",
     return { items: [], continuationToken: null };
   }
 
-  const res = await fetchImpl("https://www.youtube.com/youtubei/v1/search?prettyPrint=false&__waas=1", {
-    method: "POST",
-    credentials: "omit",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      context: { client: WEB_CLIENT },
-      continuation: continuationToken,
-    }),
-  });
+  const res = await fetchWithTimeout(
+    fetchImpl,
+    "https://www.youtube.com/youtubei/v1/search?prettyPrint=false&__waas=1",
+    {
+      method: "POST",
+      credentials: "omit",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        context: { client: WEB_CLIENT },
+        continuation: continuationToken,
+      }),
+    },
+    15000
+  );
   if (!res.ok) {
     throw new Error(`Load more failed (HTTP ${res.status})`);
   }
@@ -419,11 +444,15 @@ export async function suggestYouTube(query, { fetchImpl = fetch, limit = 7 } = {
   const q = String(query || "").trim();
   if (q.length < 2) return [];
   const url = `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${encodeURIComponent(q)}`;
-  const res = await fetchImpl(url, { credentials: "omit" });
-  if (!res.ok) return [];
-  const data = await res.json();
-  if (!Array.isArray(data) || !Array.isArray(data[1])) return [];
-  return data[1].filter((s) => typeof s === "string").slice(0, limit);
+  try {
+    const res = await fetchWithTimeout(fetchImpl, url, { credentials: "omit" }, 4000);
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (!Array.isArray(data) || !Array.isArray(data[1])) return [];
+    return data[1].filter((s) => typeof s === "string").slice(0, limit);
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -510,18 +539,23 @@ export async function resolveYouTubeStream(videoId, { fetchImpl = fetch } = {}) 
 
   for (const client of clientConfigs) {
     try {
-      const res = await fetchImpl("https://www.youtube.com/youtubei/v1/player?prettyPrint=false&__waas=1", {
-        method: "POST",
-        credentials: "omit",
-        headers: {
-          "Content-Type": "application/json",
-          "User-Agent": ANDROID_USER_AGENT,
+      const res = await fetchWithTimeout(
+        fetchImpl,
+        "https://www.youtube.com/youtubei/v1/player?prettyPrint=false&__waas=1",
+        {
+          method: "POST",
+          credentials: "omit",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": ANDROID_USER_AGENT,
+          },
+          body: JSON.stringify({
+            videoId,
+            context: { client },
+          }),
         },
-        body: JSON.stringify({
-          videoId,
-          context: { client },
-        }),
-      });
+        15000
+      );
 
       if (!res.ok) {
         lastReason = `YouTube player API returned HTTP ${res.status}`;

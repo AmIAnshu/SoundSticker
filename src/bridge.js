@@ -1,5 +1,5 @@
 // Isolated-world bridge between WhatsApp Web (MAIN world) and the MV3 Service Worker (background.js).
-// Supports logs, RPC calls, and chunked Port streaming with zero-copy transferable ArrayBuffers.
+// Uses callback-safe Chrome APIs so it works identically across Chrome, Brave, Edge, Opera, Vivaldi, and older Chromium builds.
 (() => {
   const MAX_ENTRIES = 5000;
   let queue = [];
@@ -7,18 +7,76 @@
   let writing = Promise.resolve();
   const activePorts = new Map(); // reqId -> chrome.runtime.Port
 
+  function isContextValid() {
+    try {
+      return typeof chrome !== "undefined" && !!(chrome.runtime && chrome.runtime.id);
+    } catch {
+      return false;
+    }
+  }
+
+  function storageGet(defaults) {
+    return new Promise((resolve) => {
+      if (!isContextValid()) return resolve(defaults);
+      try {
+        chrome.storage.local.get(defaults, (res) => {
+          if (chrome.runtime && chrome.runtime.lastError) return resolve(defaults);
+          resolve(res || defaults);
+        });
+      } catch {
+        resolve(defaults);
+      }
+    });
+  }
+
+  function storageSet(items) {
+    return new Promise((resolve) => {
+      if (!isContextValid()) return resolve();
+      try {
+        chrome.storage.local.set(items, () => {
+          void (chrome.runtime && chrome.runtime.lastError);
+          resolve();
+        });
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  function sendToBackground(payload) {
+    return new Promise((resolve, reject) => {
+      if (!isContextValid()) {
+        return reject(new Error("Extension was reloaded or updated — please refresh WhatsApp Web."));
+      }
+      try {
+        chrome.runtime.sendMessage(payload, (res) => {
+          const err = chrome.runtime && chrome.runtime.lastError;
+          if (err) {
+            const msg = String(err.message || err);
+            if (/context invalidated|receiving end does not exist/i.test(msg)) {
+              return reject(new Error("Extension was reloaded — please refresh WhatsApp Web."));
+            }
+            return reject(new Error(msg));
+          }
+          resolve(res);
+        });
+      } catch (e) {
+        reject(new Error("Extension was reloaded — please refresh WhatsApp Web."));
+      }
+    });
+  }
+
   function flush() {
     if (timer) { clearTimeout(timer); timer = null; }
     const batch = queue;
     queue = [];
     if (!batch.length) return writing;
-    writing = writing.then(() => new Promise((resolve) => {
-      chrome.storage.local.get({ log: [] }, (res) => {
-        let log = (res.log || []).concat(batch);
-        if (log.length > MAX_ENTRIES) log = log.slice(log.length - MAX_ENTRIES);
-        chrome.storage.local.set({ log }, resolve);
-      });
-    }));
+    writing = writing.then(async () => {
+      const res = await storageGet({ log: [] });
+      let log = (res.log || []).concat(batch);
+      if (log.length > MAX_ENTRIES) log = log.slice(log.length - MAX_ENTRIES);
+      await storageSet({ log });
+    });
     return writing;
   }
 
@@ -49,20 +107,19 @@
       queue.push(d.entry);
       if (!timer) timer = setTimeout(flush, 400);
     } else if (d.__waas === "getLog") {
-      flush().then(() => {
-        chrome.storage.local.get({ log: [] }, (res) => {
-          window.postMessage({ __waas: "logResponse", reqId: d.reqId, log: res.log || [] }, location.origin);
-        });
+      flush().then(async () => {
+        const res = await storageGet({ log: [] });
+        window.postMessage({ __waas: "logResponse", reqId: d.reqId, log: res.log || [] }, location.origin);
       });
     } else if (d.__waas === "clearLog") {
       queue = [];
-      writing = writing.then(() => new Promise((r) => chrome.storage.local.set({ log: [] }, r)));
+      writing = writing.then(() => storageSet({ log: [] }));
     } else if (d.__waas === "openLog") {
-      chrome.runtime.sendMessage({ waas: "openLog" }).catch(() => {});
+      sendToBackground({ waas: "openLog" }).catch(() => {});
     } else if (d.__waas === "uiReady") {
-      chrome.runtime.sendMessage({ waas: "pageReady" }).catch(() => {});
+      sendToBackground({ waas: "pageReady" }).catch(() => {});
     } else if (d.__waas === "rpc" && d.reqId && d.payload) {
-      chrome.runtime.sendMessage(d.payload)
+      sendToBackground(d.payload)
         .then((res) => {
           if (res && res.ok && typeof res.base64 === "string") {
             const buffer = base64ToArrayBuffer(res.base64);
@@ -81,6 +138,13 @@
         });
     } else if (d.__waas === "streamStart" && d.reqId && d.payload) {
       closeStream(d.reqId, true);
+      if (!isContextValid()) {
+        window.postMessage(
+          { __waas: "streamEvent", reqId: d.reqId, event: { type: "error", error: "Extension was reloaded — please refresh WhatsApp Web." } },
+          location.origin
+        );
+        return;
+      }
       try {
         const port = chrome.runtime.connect({ name: "waas-stream" });
         activePorts.set(d.reqId, port);
@@ -101,8 +165,9 @@
         port.onDisconnect.addListener(() => {
           if (activePorts.has(d.reqId)) {
             activePorts.delete(d.reqId);
+            const lastErr = chrome.runtime && chrome.runtime.lastError ? chrome.runtime.lastError.message : null;
             window.postMessage(
-              { __waas: "streamEvent", reqId: d.reqId, event: { type: "error", error: "Download connection closed unexpectedly" } },
+              { __waas: "streamEvent", reqId: d.reqId, event: { type: "error", error: lastErr || "Download connection closed unexpectedly" } },
               location.origin
             );
           }
@@ -119,9 +184,11 @@
     }
   });
 
-  chrome.runtime.onMessage.addListener((msg) => {
-    if (msg && msg.waas === "togglePanel") window.postMessage({ __waas: "togglePanel" }, location.origin);
-  });
+  if (isContextValid() && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((msg) => {
+      if (msg && msg.waas === "togglePanel") window.postMessage({ __waas: "togglePanel" }, location.origin);
+    });
+  }
 
   window.addEventListener("pagehide", () => {
     for (const id of [...activePorts.keys()]) closeStream(id, true);

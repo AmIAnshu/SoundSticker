@@ -78,14 +78,22 @@ export async function searchMyInstants(query, { fetchImpl = fetch, limit = 24 } 
     ? `${BASE_ORIGIN}/en/search/?name=${encodeURIComponent(q)}`
     : `${BASE_ORIGIN}/en/index/us/`;
 
-  const res = await fetchImpl(url, {
-    headers: { Accept: "text/html" },
-  });
-  if (!res.ok) {
-    throw new Error(`MyInstants search failed (HTTP ${res.status})`);
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 15000);
+  try {
+    const res = await fetchImpl(url, {
+      credentials: "omit",
+      headers: { Accept: "text/html" },
+      signal: ac.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`MyInstants search failed (HTTP ${res.status})`);
+    }
+    const html = await res.text();
+    return parseMyInstantsHtml(html, limit);
+  } finally {
+    clearTimeout(timer);
   }
-  const html = await res.text();
-  return parseMyInstantsHtml(html, limit);
 }
 
 /**

@@ -1,4 +1,4 @@
-// Arranque: espera a que WhatsApp Web termine de cargar, registra un diagnóstico y monta el botón.
+// Entrypoint: mounts the Shadow DOM panel and waits for WhatsApp Web's module loader.
 (() => {
   const WAAS = window.WAAS;
   if (!WAAS || WAAS._started) return;
@@ -12,7 +12,7 @@
           const CC = WAAS.wa.ns("WAWebChatCollection");
           if (CC && CC.ChatCollection) return Date.now() - t0;
         }
-      } catch (e) { /* aún cargando */ }
+      } catch (e) { /* still loading */ }
       await new Promise((r) => setTimeout(r, 1000));
     }
     throw new Error("WhatsApp Web did not finish loading within 3 minutes (logged out or code changed?)");
@@ -20,18 +20,15 @@
 
   (async () => {
     try {
-      WAAS.mountUI(); // el botón aparece aunque WA no esté listo, para poder guardar el registro
+      WAAS.mountUI();
     } catch (e) {
-      WAAS.error("ui:error-montaje", e);
+      WAAS.error("ui:mount-error", e);
     }
     try {
       const ms = await waitForWA();
-      WAAS.info("wa:listo", { ms });
-      // Las opciones (AB props) de la cuenta llegan unos segundos después de cargar la interfaz.
-      await new Promise((r) => setTimeout(r, 8000));
-      // await WAAS.wa.diagnose(); // Disabled automatic startup chat/module probe
+      WAAS.info("wa:ready", { ms });
     } catch (e) {
-      WAAS.error("wa:no-listo", e);
+      WAAS.error("wa:not-ready", e);
     }
   })();
 })();

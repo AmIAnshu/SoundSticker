@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SoundSticker",
-  "version": "1.3.0",
+  "version": "1.3.1",
+  "minimum_chrome_version": "111",
   "description": "Create and send WhatsApp stickers with sound from YouTube search/links, meme soundboards, or local files.",
   "icons": {
     "16": "icons/icon-16.png",

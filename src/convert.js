@@ -61,6 +61,11 @@
           v.currentTime = t;
         });
         const initialDuration = v.duration;
+        // Fix WebM files whose container omits duration metadata (duration === Infinity)
+        if (!Number.isFinite(v.duration)) {
+          await seekWait(1e7);
+          await sleep(40);
+        }
         for (let i = 0; i < 8 && Number.isFinite(v.duration); i++) {
           const d = v.duration;
           await seekWait(Math.max(0, d - 0.01));
@@ -68,6 +73,10 @@
           if (!(v.duration > d + 0.01)) break;
         }
         await seekWait(v._waasOffset);
+        if (!Number.isFinite(v.duration) || v.duration <= 0) {
+          URL.revokeObjectURL(url);
+          return reject(new Error("Could not determine video duration (unsupported or corrupted file)."));
+        }
         if (v.duration !== initialDuration) log("info", "video:duracion-corregida", { inicial: initialDuration, final: v.duration, desfase: v._waasOffset });
         resolve(v);
       };
@@ -256,7 +265,7 @@
         frames.push(cache.get(s));
       }
       let unique = 0;
-      for (let i = 0; i < frames.length; i++) if (i === 0 || !sameBytes(frames[i].fp, frames[i - 1].fp)) unique++;
+      for (let i = 0; i < frames.length; i++) if (i === 0 || !sameFrameFp(frames[i].fp, frames[i - 1].fp)) unique++;
       log("info", "video:cuadros", { metodo, cuadros: frames.length, distintos: unique, mostrados: res.presented, fpsCaptura: fps, ladoCaptura: side, ms: Math.round(performance.now() - t0), ancho: v.videoWidth, alto: v.videoHeight, duracionVideo: v.duration, desfase: offset });
       if (offset > 0) log("info", "video:desfase", `El video empieza en ${offset.toFixed(3)} s; se compensó`);
       return frames;
@@ -282,7 +291,7 @@
   }
 
   async function openDecoder(file) {
-    if (typeof ImageDecoder === "undefined") throw new Error("This browser cannot read animated GIFs (missing ImageDecoder). Use an up-to-date Chrome or Edge.");
+    if (typeof ImageDecoder === "undefined") throw new Error("This browser cannot read animated GIFs (missing ImageDecoder). Use Chrome, Brave, Edge, Opera, or Vivaldi.");
     const type = imageType(file);
     if (!(await ImageDecoder.isTypeSupported(type))) throw new Error("The browser cannot read " + type + " images");
     const dec = new ImageDecoder({ data: await file.arrayBuffer(), type });
@@ -429,7 +438,7 @@
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const blob = await canvas.convertToBlob({ type: "image/webp", quality });
-    if (blob.type !== "image/webp") throw new Error("This browser cannot encode WebP (returned " + blob.type + "). Use Chrome or Edge.");
+    if (blob.type !== "image/webp") throw new Error("This browser cannot encode WebP (returned " + blob.type + "). Use Chrome, Brave, Edge, Opera, or Vivaldi.");
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const parts = readChunks(bytes).filter((c) => c.fourcc === "ALPH" || c.fourcc === "VP8 " || c.fourcc === "VP8L");
     if (!parts.some((c) => c.fourcc === "VP8 " || c.fourcc === "VP8L")) throw new Error("WebP missing image data");
@@ -501,6 +510,16 @@
     return true;
   }
 
+  // Tolerant 32x32 frame fingerprint comparison (tol=2) so Brave Shields canvas farbling (±1 LSB)
+  // and minor codec shimmer never defeat duplicate-frame deduplication.
+  function sameFrameFp(a, b, tol = 2) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (Math.abs(a[i] - b[i]) > tol) return false;
+    }
+    return true;
+  }
+
   // Elige qué cuadros capturados usar para un fps y cuánto dura cada uno.
   function plan(nCaptured, dur, fps, captureFps) {
     const totalMs = Math.round(dur * 1000);
@@ -543,7 +562,7 @@
         const f = frames[p[k].idx];
         const prev = out[out.length - 1];
         // Cuadro repetido (mismo criterio que la estimación): se alarga el anterior y no se codifica.
-        if (prev && prevF && (f === prevF || sameBytes(f.fp, prevF.fp))) { prev.durationMs += p[k].durationMs; continue; }
+        if (prev && prevF && (f === prevF || sameFrameFp(f.fp, prevF.fp))) { prev.durationMs += p[k].durationMs; continue; }
         let enc = cache.get(f);
         if (!enc) { enc = await encodeStaticFrame(f.bmp, q, canvas, ctx); cache.set(f, enc); }
         prevF = f;
@@ -644,7 +663,7 @@
   }
 
   async function encodeOpus(pcm, bitrate = 32000) {
-    if (typeof AudioEncoder === "undefined") throw new Error("This browser lacks WebCodecs (AudioEncoder). Use an up-to-date Chrome or Edge.");
+    if (typeof AudioEncoder === "undefined") throw new Error("This browser lacks WebCodecs (AudioEncoder). Use Chrome, Brave, Edge, Opera, or Vivaldi.");
     const base = { codec: "opus", sampleRate: SAMPLE_RATE, numberOfChannels: 1, bitrate };
     const candidates = [
       { ...base, bitrateMode: "variable", opus: { frameDuration: 20000, complexity: 10, application: "voip", signal: "voice" } },
@@ -775,8 +794,17 @@
   // ---------------------------------------------------------------- metadatos del sticker
   // WhatsApp muestra el nombre del paquete y el autor bajo el sticker. Los stickers con el mismo
   // paquete y autor comparten identificador (se calcula a partir de ambos) para agruparse.
+  function randomUuid() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const x = Array.from(b, (v) => v.toString(16).padStart(2, "0")).join("");
+    return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20, 32)}`;
+  }
   async function packIdFor(packName, publisher) {
-    if (!packName && !publisher) return crypto.randomUUID();
+    if (!packName && !publisher) return randomUuid();
     const h = new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode("stickers-con-sonido|" + packName + "|" + publisher)));
     const x = Array.from(h.subarray(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
     return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20, 32)}`;
@@ -861,14 +889,14 @@
         let d = 0;
         for (let k = 0; k < p.length; k++) {
           const a = frames[p[k].idx], b = k ? frames[p[k - 1].idx] : null;
-          if (!b || (a !== b && !sameBytes(a.fp, b.fp))) d++;
+          if (!b || (a !== b && !sameFrameFp(a.fp, b.fp))) d++;
         }
         distinct[f] = d;
       }
       // Muestra: hasta 24 cuadros distintos repartidos por el tramo, con un desplazamiento
       // irregular para no coincidir con contenidos que se repiten en ciclos (p. ej. cada segundo).
       const uniq = [];
-      for (let i = 0; i < frames.length; i++) if (!i || (frames[i] !== frames[i - 1] && !sameBytes(frames[i].fp, frames[i - 1].fp))) uniq.push(frames[i]);
+      for (let i = 0; i < frames.length; i++) if (!i || (frames[i] !== frames[i - 1] && !sameFrameFp(frames[i].fp, frames[i - 1].fp))) uniq.push(frames[i]);
       const M = Math.min(24, uniq.length);
       const sample = Array.from({ length: M }, (_, i) => uniq[Math.min(uniq.length - 1, Math.floor(((i + ((i * 0.618) % 1)) * uniq.length) / M))]);
       const sampleBytes = {};
@@ -1009,5 +1037,5 @@
   WAAS.create = create;
   WAAS.release = release;
   WAAS.limits = { SIDE, MAX_STICKER_BYTES, MAX_AUDIO_BYTES, SIDES, FPS_LIST };
-  WAAS._internals = { buildOggOpus, buildAnimatedWebp, buildStillWebp, fitTimeline, exifWhatsApp, readChunks, plan, sha256b64, score, computeDrawRect, drawFrame };
+  WAAS._internals = { buildOggOpus, buildAnimatedWebp, buildStillWebp, fitTimeline, exifWhatsApp, readChunks, plan, sha256b64, score, computeDrawRect, drawFrame, sameFrameFp };
 })();

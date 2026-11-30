@@ -14,7 +14,7 @@
   * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
   .overlay {
     position: fixed; inset: 0; z-index: 2147483001;
-    background: rgba(11, 20, 26, 0.58); backdrop-filter: blur(3px);
+    background: rgba(11, 20, 26, 0.58); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
     display: flex; align-items: center; justify-content: center; padding: 14px;
     animation: fadeIn 140ms ease-out;
   }
@@ -230,7 +230,7 @@
     outline: 1px solid var(--img-outline); outline-offset: -1px;
     background: repeating-conic-gradient(#c6ccd0 0 25%, #eceff1 0 50%) 50% / 16px 16px;
   }
-  .track { position: relative; height: 36px; margin: 14px 8px 6px; background: var(--line); border-radius: 8px; cursor: pointer; touch-action: none; user-select: none; }
+  .track { position: relative; height: 36px; margin: 14px 8px 6px; background: var(--line); border-radius: 8px; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; }
   .track.audio { height: 50px; }
   .track canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 8px; }
   .track .sel { position: absolute; top: 0; bottom: 0; background: rgba(0,168,132,0.34); border-top: 2.5px solid var(--accent); border-bottom: 2.5px solid var(--accent); pointer-events: none; }
@@ -254,7 +254,7 @@
     outline: 1px solid var(--img-outline); outline-offset: -1px;
   }
   .crop-stage {
-    position: relative; overflow: hidden; user-select: none; touch-action: none;
+    position: relative; overflow: hidden; -webkit-user-select: none; user-select: none; touch-action: none;
     line-height: 0; border-radius: 4px;
   }
   .crop-stage canvas { display: block; width: 100%; height: 100%; }
@@ -311,6 +311,11 @@
   details { margin-top: 8px; }
   summary { cursor: pointer; color: var(--muted); font-size: 12.5px; font-weight: 500; }
   .footer-tools { padding: 4px 20px 0; }
+  .compat-warn {
+    margin: 10px 20px 0; padding: 10px 14px; border-radius: 10px;
+    background: var(--warn-bg); border: 1px solid var(--warn);
+    color: var(--fg); font-size: 12.5px; line-height: 1.4;
+  }
   `;
 
   function h(tag, props, ...children) {
@@ -391,7 +396,9 @@
         const d = ev.data;
         if (ev.source !== window || !d || d.__waas !== "streamEvent" || d.reqId !== reqId) return;
         const e = d.event || {};
-        if (e.type === "status") {
+        if (e.type === "ping") {
+          return; // MV3 service worker keepalive heartbeat
+        } else if (e.type === "status") {
           if (onStatus) onStatus(e.message || "Preparing download…");
         } else if (e.type === "chunk" && e.buffer) {
           chunks.push(e.buffer);
@@ -584,7 +591,7 @@
       track.addEventListener("pointerdown", (ev) => {
         if (!t.dur || G.busy) return;
         drag = ev.target === hS ? "s" : ev.target === hE ? "e" : "p";
-        track.setPointerCapture(ev.pointerId);
+        try { track.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
         stop();
         applyDrag(ev);
       });
@@ -754,7 +761,10 @@
 
       return {
         el: h("div", null, h("div", { class: "row" }, h("div", { class: "search-wrap" }, qIn), goBtn), status, list),
-        stop: () => { if (!previewAudio.paused) previewAudio.pause(); },
+        stop: () => {
+          if (!previewAudio.paused) previewAudio.pause();
+          if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; previewAudio.removeAttribute("src"); }
+        },
         doSearch,
       };
     }
@@ -939,7 +949,7 @@
           rectH: rect.height || 1,
           ox: st.x, oy: st.y, ow: st.w, oh: st.h,
         };
-        cropBox.setPointerCapture(ev.pointerId);
+        try { cropBox.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
       });
 
       cropBox.addEventListener("pointermove", (ev) => {
@@ -1044,7 +1054,8 @@
       return {
         el,
         syncFrame,
-        reset: () => { st.mediaKey = ""; st.w = 0; st.h = 0; },
+        needsSync: (mediaKey) => !st.hasFrame || st.mediaKey !== mediaKey || st.w <= 0 || st.h <= 0,
+        reset: () => { st.mediaKey = ""; st.w = 0; st.h = 0; st.hasFrame = false; },
         get crop() { return normalized(); },
         get key() {
           const c = normalized();
@@ -1202,7 +1213,8 @@
           segManual.classList.toggle("on", f.mode === "manual");
           cropper.el.style.display = f.mode === "manual" && has ? "" : "none";
           if (f.mode === "manual" && has) {
-            cropper.syncFrame(fileId(p.visual.file), false);
+            const mk = fileId(p.visual.file);
+            if (cropper.needsSync(mk)) cropper.syncFrame(mk, false);
           }
         },
         get ready() { return !!getParams(); },
@@ -2086,6 +2098,24 @@
       await checkHelper();
     });
 
+    const compatBanner = h("div", { class: "compat-warn", style: "display:none" });
+    let capsChecked = false;
+    async function checkBrowserCaps() {
+      if (capsChecked) return;
+      capsChecked = true;
+      try {
+        const caps = await WAAS.capabilities();
+        const missing = [];
+        if (!caps.offscreenCanvas) missing.push("OffscreenCanvas");
+        if (caps.webpEncode !== "image/webp") missing.push("WebP encoding");
+        if (!caps.webCodecsAudio || caps.opus !== true) missing.push("WebCodecs Opus audio encoding");
+        if (missing.length) {
+          compatBanner.textContent = `Browser compatibility notice: missing ${missing.join(", ")}. SoundSticker requires Chrome 111+, Brave, Edge, Opera, or Vivaldi.`;
+          compatBanner.style.display = "";
+        }
+      } catch { /* ignore */ }
+    }
+
     const closeBtn = h("button", { class: "close", title: "Close (Esc)", textContent: "×" });
     const panel = h("div", { class: "panel" },
       h("div", { class: "hdr" },
@@ -2095,6 +2125,7 @@
             h("div", { class: "sub" }, "Search YouTube & Meme Sounds or use local files · Auto-configured ≤ 1 MB")),
           h("div", { class: "hdr-r" }, helperBadge, closeBtn)),
         h("nav", { class: "tabs" }, tabBtns)),
+      compatBanner,
       h("div", { class: "body-wrap" }, G.forms.map((f) => f.el)),
       helperSettings);
     const overlay = h("div", { class: "overlay", style: "display:none" }, panel);
@@ -2105,6 +2136,7 @@
       overlay.style.display = "";
       G.forms[active].show(true);
       checkHelper();
+      checkBrowserCaps();
       log("info", "ui:open", null);
     };
     function close(force) {
