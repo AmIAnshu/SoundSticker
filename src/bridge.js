@@ -185,8 +185,11 @@
   });
 
   if (isContextValid() && chrome.runtime.onMessage) {
-    chrome.runtime.onMessage.addListener((msg) => {
-      if (msg && msg.waas === "togglePanel") window.postMessage({ __waas: "togglePanel" }, location.origin);
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (msg && msg.waas === "togglePanel") {
+        window.postMessage({ __waas: "togglePanel" }, location.origin);
+        try { sendResponse({ ok: true }); } catch { /* ignore */ }
+      }
     });
   }
 

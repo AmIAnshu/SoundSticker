@@ -200,9 +200,13 @@ async function togglePanelIn(tabId) {
   try {
     await tabsSendMessageSafe(tabId, { waas: "togglePanel" });
   } catch (e) {
-    await logToStorage("warn", "bg:tab-missing-scripts", { error: String(e?.message || e) });
-    await addPendingOpen(tabId);
-    await chrome.tabs.reload(tabId);
+    const msg = String(e?.message || e);
+    await logToStorage("warn", "bg:toggle-panel-err", { error: msg });
+    // Only reload if the tab genuinely has no content script injected yet (e.g. tab opened before install)
+    if (/receiving end does not exist|could not establish connection/i.test(msg)) {
+      await addPendingOpen(tabId);
+      await chrome.tabs.reload(tabId);
+    }
   }
 }
 

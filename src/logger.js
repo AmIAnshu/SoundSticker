@@ -4,7 +4,7 @@
   const WAAS = (window.WAAS = window.WAAS || {});
   if (WAAS.log) return;
 
-  WAAS.VERSION = "1.3.1";
+  WAAS.VERSION = "1.3.2";
   WAAS.sessionId = Math.random().toString(36).slice(2, 10);
   WAAS.entries = [];
   WAAS.activeRun = null;

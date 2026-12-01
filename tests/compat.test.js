@@ -109,3 +109,11 @@ test("extension source files comply with Trusted Types, CSP, and callback-safe C
     );
   }
 });
+
+test("bridge.js calls sendResponse on togglePanel so background.js never falsely reloads WhatsApp", () => {
+  const bridgeSrc = fs.readFileSync(path.join(ROOT, "src/bridge.js"), "utf8");
+  const bgSrc = fs.readFileSync(path.join(ROOT, "background.js"), "utf8");
+  assert.match(bridgeSrc, /onMessage\.addListener\([^)]*sendResponse/);
+  assert.match(bridgeSrc, /sendResponse\(\{\s*ok:\s*true\s*\}\)/);
+  assert.match(bgSrc, /receiving end does not exist/i);
+});
