@@ -1,0 +1,332 @@
+package com.soundsticker.app
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import androidx.webkit.WebViewAssetLoader
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.soundsticker.app.providers.StickerStorage
+import com.soundsticker.app.providers.YouTubeProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import space.pitchstone.tether.session.NativeWaEngine
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+class MainActivity : AppCompatActivity() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var studioWebView: WebView
+    private lateinit var bottomNav: BottomNavigationView
+    private lateinit var studioBridge: StudioBridge
+    private lateinit var stickerStorage: StickerStorage
+    private lateinit var waEngine: NativeWaEngine
+
+    private var pendingPickReqId: String? = null
+    private var pendingWaPackReqId: String? = null
+    private var studioReady = false
+    private var pendingShareEvent: Pair<String, JSONObject>? = null
+
+    private val pickMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        val reqId = pendingPickReqId
+        pendingPickReqId = null
+        if (reqId == null) return@registerForActivityResult
+        if (uri == null) {
+            studioBridge.respond(reqId, JSONObject().put("ok", false).put("cancelled", true).put("error", "Cancelled"))
+            return@registerForActivityResult
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                val res = copyUriToCache(uri)
+                studioBridge.respond(reqId, res)
+            } catch (e: Exception) {
+                studioBridge.respond(reqId, JSONObject().put("ok", false).put("error", e.message ?: "Failed to read file"))
+            }
+        }
+    }
+
+    private val addWhatsAppPackLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val reqId = pendingWaPackReqId
+        pendingWaPackReqId = null
+        if (reqId == null) return@registerForActivityResult
+
+        val validationError = result.data?.getStringExtra("validation_error")
+        if (result.resultCode == Activity.RESULT_OK) {
+            studioBridge.respond(reqId, JSONObject().put("ok", true).put("message", "Added to WhatsApp Sticker Tray!"))
+        } else if (!validationError.isNullOrBlank()) {
+            studioBridge.respond(reqId, JSONObject().put("ok", false).put("error", "WhatsApp rejected pack: $validationError"))
+        } else {
+            studioBridge.respond(reqId, JSONObject().put("ok", false).put("cancelled", true).put("error", "Cancelled"))
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        studioWebView = findViewById(R.id.studioWebView)
+        bottomNav = findViewById(R.id.bottomNav)
+
+        stickerStorage = StickerStorage(filesDir)
+        waEngine = NativeWaEngine(this)
+        studioBridge = StudioBridge(
+            context = this,
+            webView = studioWebView,
+            scope = scope,
+            stickerStorage = stickerStorage,
+            waEngine = waEngine,
+            onPickMediaRequest = { reqId, mimeTypes ->
+                pendingPickReqId = reqId
+                pickMediaLauncher.launch(mimeTypes)
+            },
+            onShareFileRequest = { file, mimeType, chooserTitle ->
+                launchNativeShareSheet(file, mimeType, chooserTitle)
+            },
+            onAddPackToWhatsApp = { reqId, packId, packName ->
+                launchAddStickerPackToWhatsApp(reqId, packId, packName)
+            },
+            onStudioReady = {
+                studioReady = true
+                pendingShareEvent?.let { (name, data) ->
+                    pendingShareEvent = null
+                    studioBridge.emitEvent(name, data)
+                }
+            }
+        )
+
+        scope.launch(Dispatchers.IO) { studioBridge.cleanupOldCache() }
+
+        setupStudioWebView()
+        setupNavigation()
+        setupBackNavigation()
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun isPackageInstalled(pkg: String): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(pkg, 0)
+        }
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun launchAddStickerPackToWhatsApp(reqId: String, packId: String, packName: String) {
+        val authority = StickerContentProvider.authorityFor(packageName)
+        val hasWa = isPackageInstalled("com.whatsapp")
+        val hasWaBiz = isPackageInstalled("com.whatsapp.w4b")
+        if (!hasWa && !hasWaBiz) {
+            studioBridge.respond(reqId, JSONObject().put("ok", false).put("error", "WhatsApp is not installed on this device."))
+            return
+        }
+
+        val intent = Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK").apply {
+            putExtra("sticker_pack_id", packId)
+            putExtra("sticker_pack_authority", authority)
+            putExtra("sticker_pack_name", packName)
+            if (hasWa && !hasWaBiz) setPackage("com.whatsapp")
+            else if (hasWaBiz && !hasWa) setPackage("com.whatsapp.w4b")
+        }
+
+        pendingWaPackReqId = reqId
+        try {
+            addWhatsAppPackLauncher.launch(if (hasWa && hasWaBiz) Intent.createChooser(intent, "Add Sticker Pack to WhatsApp") else intent)
+        } catch (e: ActivityNotFoundException) {
+            pendingWaPackReqId = null
+            studioBridge.respond(reqId, JSONObject().put("ok", false).put("error", "Could not open WhatsApp sticker importer. Please update WhatsApp."))
+        }
+    }
+
+    private fun launchNativeShareSheet(file: File, mimeType: String, chooserTitle: String) {
+        try {
+            val contentUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, contentUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(shareIntent, chooserTitle))
+        } catch (_: Exception) {
+            // Ignore if no target share app available
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupStudioWebView() {
+        val stickersDir = File(filesDir, "stickers").apply { mkdirs() }
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/cache/", WebViewAssetLoader.InternalStoragePathHandler(this, studioBridge.mediaCacheDirectory()))
+            .addPathHandler("/stickers/", WebViewAssetLoader.InternalStoragePathHandler(this, stickersDir))
+            .build()
+
+        val settings = studioWebView.settings
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+
+        studioWebView.addJavascriptInterface(studioBridge, "AndroidStudio")
+        studioWebView.webChromeClient = WebChromeClient()
+        studioWebView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                return assetLoader.shouldInterceptRequest(request.url)
+            }
+        }
+
+        studioWebView.loadUrl("${StudioBridge.ASSET_ORIGIN}/assets/studio/index.html")
+    }
+
+    private fun setupNavigation() {
+        bottomNav.setOnItemSelectedListener { item ->
+            when (item.itemId) {
+                R.id.nav_create -> {
+                    studioBridge.emitEvent("switchSection", JSONObject().put("section", "create"))
+                    true
+                }
+                R.id.nav_stickers -> {
+                    studioBridge.emitEvent("switchSection", JSONObject().put("section", "library"))
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (bottomNav.selectedItemId != R.id.nav_create) {
+                    bottomNav.selectedItemId = R.id.nav_create
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+    }
+
+    private fun dispatchShareEvent(name: String, data: JSONObject) {
+        runOnUiThread {
+            bottomNav.selectedItemId = R.id.nav_create
+            if (studioReady) {
+                studioBridge.emitEvent(name, data)
+            } else {
+                pendingShareEvent = name to data
+            }
+        }
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val type = intent.type ?: return
+
+        if (type == "text/plain") {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+            val parsed = YouTubeProvider.parseYouTubeUrl(sharedText) ?: return
+            dispatchShareEvent(
+                "sharedYouTubeUrl",
+                JSONObject()
+                    .put("url", parsed.canonicalUrl)
+                    .put("videoId", parsed.videoId)
+                    .put("startSec", parsed.startSec)
+            )
+            return
+        }
+
+        if (type.startsWith("video/") || type.startsWith("image/")) {
+            val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (uri != null) {
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        val fileObj = copyUriToCache(uri)
+                        dispatchShareEvent("sharedLocalMedia", fileObj)
+                    } catch (_: Exception) { /* ignore unreadable share URI */ }
+                }
+            }
+        }
+    }
+
+    private fun copyUriToCache(uri: Uri): JSONObject {
+        val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+        var displayName = "media"
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) displayName = c.getString(idx) ?: displayName
+            }
+        }
+        val ext = displayName.substringAfterLast('.', "").lowercase().ifBlank {
+            when {
+                mime.contains("mp4") -> "mp4"
+                mime.contains("webm") -> "webm"
+                mime.contains("gif") -> "gif"
+                mime.contains("png") -> "png"
+                mime.contains("webp") -> "webp"
+                mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
+                mime.contains("mpeg") -> "mp3"
+                else -> "bin"
+            }
+        }
+        val uniqueName = "local_${UUID.randomUUID().toString().take(8)}.$ext"
+        val outFile = File(studioBridge.mediaCacheDirectory(), uniqueName)
+        contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(outFile).use { out ->
+                input.copyTo(out, 64 * 1024)
+            }
+        } ?: throw IllegalStateException("Could not open selected file")
+
+        return JSONObject().apply {
+            put("ok", true)
+            put("localUrl", "${StudioBridge.ASSET_ORIGIN}/cache/$uniqueName")
+            put("cacheFileName", uniqueName)
+            put("filename", displayName)
+            put("mimeType", mime)
+        }
+    }
+
+    override fun onDestroy() {
+        WaPairKeepAliveService.stop(this)
+        waEngine.shutdown()
+        studioBridge.cancelDownload()
+        scope.cancel()
+        studioWebView.destroy()
+        super.onDestroy()
+    }
+}

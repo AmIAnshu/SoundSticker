@@ -3,3 +3,12 @@ node_modules/
 Thumbs.db
 *.log
 *.zip
+*.apk
+*.aab
+*.jks
+*.keystore
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/build/
+android/*/build/

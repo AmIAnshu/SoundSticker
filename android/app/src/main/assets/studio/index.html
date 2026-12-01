@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>SoundSticker</title>
+  <link rel="stylesheet" href="./studio.css" />
+</head>
+<body>
+  <header class="appbar">
+    <div class="brand">
+      <img src="./icon.png" class="brand-ico" alt="SoundSticker" />
+      <div>
+        <h1>SoundSticker</h1>
+        <div class="sub">Audio stickers for WhatsApp</div>
+      </div>
+    </div>
+    <button id="waStatusPill" class="wa-pill" type="button">🔊 Link WA</button>
+  </header>
+
+  <main id="sectionCreate" class="main">
+    <!-- Source Switcher -->
+    <div class="seg full source-seg" id="sourceTabs">
+      <button type="button" class="on" data-src="youtube">▶ YouTube</button>
+      <button type="button" data-src="device">📁 From Device</button>
+      <button type="button" data-src="sounds">🔊 Sounds</button>
+    </div>
+
+    <!-- Step 1: Choose Source -->
+    <section class="card" id="secSource">
+      <!-- YouTube View -->
+      <div id="viewYoutube">
+        <div class="search-row">
+          <div class="search-wrap">
+            <input id="ytInput" type="search" class="search-in" autocomplete="off" placeholder="Search YouTube or paste link…" />
+            <div id="acMenu" class="ac-menu hidden"></div>
+          </div>
+          <button id="ytSearchBtn" class="act" type="button">Search</button>
+          <button id="ytCancelBtn" class="sec hidden" type="button">Cancel</button>
+        </div>
+
+        <div class="chips" id="ytFilters">
+          <button type="button" class="chip on" data-filter="all">All</button>
+          <button type="button" class="chip" data-filter="videos">Videos</button>
+          <button type="button" class="chip" data-filter="short">&lt; 4 min</button>
+          <button type="button" class="chip" data-filter="shorts">Shorts</button>
+        </div>
+
+        <div class="chips" id="ytStarters">
+          <span class="muted">Trending:</span>
+          <button type="button" class="chip subtle" data-q="cat meme">cat meme</button>
+          <button type="button" class="chip subtle" data-q="huh cat">huh cat</button>
+          <button type="button" class="chip subtle" data-q="vine boom">vine boom</button>
+          <button type="button" class="chip subtle" data-q="indian memes">indian memes</button>
+          <button type="button" class="chip subtle" data-q="anime meme">anime meme</button>
+        </div>
+
+        <!-- Quick Jump to Device Picker right on home screen -->
+        <button id="quickDeviceBtn" class="quick-device-card" type="button">
+          <span class="qd-ico">📁</span>
+          <span class="qd-text">
+            <strong>Select video or image from device</strong>
+            <span class="muted">Use any downloaded video, screen recording, GIF, or photo</span>
+          </span>
+          <span class="qd-arrow">›</span>
+        </button>
+
+        <div id="ytStatus" class="status">Search YouTube videos &amp; Shorts, paste a link, or share directly from the YouTube app.</div>
+        <div id="ytBar" class="bar hidden"><div id="ytBarIn"></div></div>
+
+        <div id="ytCollapsed" class="collapsed-bar hidden">
+          <span id="ytCollapsedTitle" class="collapsed-title"></span>
+          <button id="ytToggleResults" class="sec compact" type="button">Results ▾</button>
+        </div>
+
+        <div id="ytResultsWrap" class="results-wrap hidden">
+          <div id="ytGrid" class="yt-grid"></div>
+          <div id="ytMoreWrap" class="center-row hidden">
+            <button id="ytMoreBtn" class="sec" type="button">Load more videos</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- From Device View -->
+      <div id="viewDevice" class="hidden">
+        <button id="pickVideoBtn" class="device-hero-btn" type="button">
+          <span class="dh-ico">🎬</span>
+          <span class="dh-title">Select Video from Device</span>
+          <span class="dh-sub">Downloads, Gallery, WhatsApp Videos, Screen Recordings</span>
+        </button>
+        <div class="device-sub-grid">
+          <button id="pickVisualBtn" class="device-tile" type="button">
+            <span class="dt-ico">🖼</span>
+            <strong>Image / GIF</strong>
+            <span class="muted">Sticker from photo/GIF</span>
+          </button>
+          <button id="pickAudioBtn" class="device-tile" type="button">
+            <span class="dt-ico">🎵</span>
+            <strong>Audio / MP3</strong>
+            <span class="muted">Optional sound</span>
+          </button>
+        </div>
+        <div id="galStatus" class="status">Pick any downloaded video, image, or GIF from your phone — no login required.</div>
+      </div>
+
+      <!-- Meme Sounds View -->
+      <div id="viewSounds" class="hidden">
+        <div class="search-row">
+          <input id="miInput" type="search" class="search-in" placeholder="Search meme sounds (blank = trending)…" />
+          <button id="miSearchBtn" class="act" type="button">Search</button>
+        </div>
+        <div id="miStatus" class="status">Preview trending MyInstants meme sounds or attach one to your sticker preview.</div>
+        <div id="miList" class="sound-list"></div>
+      </div>
+    </section>
+
+    <!-- Step 2: Trim Clip -->
+    <section class="card hidden" id="secTrim">
+      <div class="sec-hdr">
+        <span class="step-n">2</span>
+        <h2>Trim Moment</h2>
+        <span id="clipDurBadge" class="dur-badge">0.00 s</span>
+      </div>
+      <div id="mediaInfo" class="muted num media-info-line"></div>
+
+      <div class="stage-wrap">
+        <video id="vidPlayer" playsinline preload="auto" class="hidden"></video>
+        <img id="imgPreview" class="still-preview hidden" alt="Selected visual" />
+      </div>
+
+      <div id="videoTrimWrap" class="hidden">
+        <div id="vTrack" class="track">
+          <div id="vSel" class="sel"></div>
+          <div id="vPh" class="ph"></div>
+          <div id="vHS" class="handle" aria-label="Start handle"></div>
+          <div id="vHE" class="handle" aria-label="End handle"></div>
+        </div>
+        <div class="times"><span id="vT0">0.00 s</span><span id="vCur">0.00 s</span><span id="vT1">0.00 s</span></div>
+        <div class="row trim-controls">
+          <button id="vPlayClip" class="act compact" type="button">▶ Play Clip</button>
+          <button id="vSetStart" class="sec compact" type="button">[ Start</button>
+          <button id="vSetEnd" class="sec compact" type="button">End ]</button>
+        </div>
+        <div class="chips snap-row">
+          <span class="muted">Quick length (max 10s):</span>
+          <button class="chip subtle snap-btn" data-sec="3" type="button">3s</button>
+          <button class="chip subtle snap-btn" data-sec="5" type="button">5s</button>
+          <button class="chip subtle snap-btn" data-sec="8" type="button">8s</button>
+          <button class="chip subtle snap-btn" data-sec="10" type="button">10s</button>
+        </div>
+      </div>
+
+      <div id="sepAudioWrap" class="hidden sep-audio-box">
+        <div class="row">
+          <strong style="font-size:13px">🔊 Attached Sound</strong>
+          <span id="sepAudioInfo" class="muted grow ellipsis"></span>
+          <button id="changeSoundBtn" class="sec compact" type="button">Change</button>
+        </div>
+        <div id="aTrack" class="track audio">
+          <canvas id="aWave"></canvas>
+          <div id="aSel" class="sel"></div>
+          <div id="aPh" class="ph"></div>
+          <div id="aHS" class="handle"></div>
+          <div id="aHE" class="handle"></div>
+        </div>
+        <div class="times"><span id="aT0">0.00 s</span><span id="aDur">0.00 s</span><span id="aT1">0.00 s</span></div>
+        <div class="row">
+          <button id="aPlayClip" class="sec compact" type="button">▶ Play Sound</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 3: Framing & Manual Crop -->
+    <section class="card hidden" id="secFormat">
+      <div class="sec-hdr">
+        <span class="step-n">3</span>
+        <h2>Framing &amp; Crop</h2>
+      </div>
+      <div class="seg full" id="frameSeg">
+        <button type="button" class="on" data-mode="ajustar">Fit</button>
+        <button type="button" data-mode="recortar">Fill Square</button>
+        <button type="button" data-mode="manual">✂ Manual Crop</button>
+      </div>
+
+      <div id="cropPanel" class="crop-panel hidden">
+        <div class="crop-stage-outer">
+          <div id="cropStage" class="crop-stage">
+            <canvas id="cropFrame"></canvas>
+            <div id="cropBox" class="crop-box">
+              <div class="crop-grid-v"></div>
+              <div class="crop-grid-h"></div>
+              <div class="crop-h nw" data-h="nw"></div>
+              <div class="crop-h ne" data-h="ne"></div>
+              <div class="crop-h sw" data-h="sw"></div>
+              <div class="crop-h se" data-h="se"></div>
+            </div>
+          </div>
+        </div>
+        <div class="crop-meta-row">
+          <canvas id="cropPreview" class="crop-preview" width="92" height="92"></canvas>
+          <div class="grow">
+            <div id="cropDim" class="muted num" style="margin-bottom:6px">Drag box to move · corners to resize</div>
+            <label class="chk"><input id="cropLock" type="checkbox" checked /> <span>Lock 1:1 square</span></label>
+            <div class="row" style="margin-top:6px">
+              <button id="cropCenter" class="sec compact" type="button">Center</button>
+              <button id="cropReset" class="sec compact" type="button">Reset</button>
+              <button id="cropGrab" class="sec compact" type="button">↻ Frame</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 4: Render & Export (100% Zero Login) -->
+    <section class="card hidden" id="secCreate">
+      <div class="sec-hdr">
+        <span class="step-n">4</span>
+        <h2>Create &amp; Export</h2>
+      </div>
+
+      <details class="pack-details">
+        <summary>WhatsApp pack name &amp; author (optional)</summary>
+        <div class="meta-grid">
+          <input id="packIn" type="text" class="text-in" maxlength="128" placeholder="SoundSticker Pack" />
+          <input id="authorIn" type="text" class="text-in" maxlength="128" placeholder="SoundSticker" />
+        </div>
+      </details>
+
+      <div class="row">
+        <button id="createBtn" class="act big-cta grow" type="button">⚡ Create Sticker</button>
+        <button id="cancelCreateBtn" class="sec hidden" type="button">Cancel</button>
+      </div>
+      <div id="createBar" class="bar hidden"><div id="createBarIn"></div></div>
+      <div id="createStatus" class="status"></div>
+
+      <!-- Result & Instant Zero-Login Actions -->
+      <div id="resultBox" class="result-box hidden">
+        <div class="result-top">
+          <div class="sticker-preview-wrap" id="resPreviewTap" title="Tap to preview">
+            <img id="resImg" class="sticker-thumb" alt="Sticker preview" />
+            <span id="resSoundBadge" class="play-badge">🔊</span>
+          </div>
+          <div class="grow">
+            <div class="res-ready-title">Saved to My Stickers!</div>
+            <div id="resInfo" class="muted num" style="margin:3px 0 8px"></div>
+            <button id="previewTogetherBtn" class="sec compact" type="button">▶ Replay Preview</button>
+          </div>
+        </div>
+
+        <!-- Primary CTA: Real Tap-to-Play Audio Sticker via Native Kotlin Socket -->
+        <button id="sendAudioWaBtn" class="act big-cta full-btn" style="margin-top:12px" type="button">🔊 Send Audio Sticker to You (Self Chat)</button>
+
+        <div id="waTargetRow" class="row hidden" style="margin-top:8px">
+          <input id="waTargetIn" type="tel" class="text-in grow" placeholder="Or enter phone w/ country code (e.g. 9198…)" />
+          <button id="sendAudioTargetBtn" class="sec compact" type="button">Send</button>
+        </div>
+
+        <!-- Zero-Login Quick Exports -->
+        <div class="share-primary-grid" style="margin-top:10px">
+          <button id="addToWaBtn" class="sec grow" type="button">➕ WA Tray (Silent)</button>
+          <button id="shareWebpBtn" class="sec grow" type="button">📤 Share .webp</button>
+        </div>
+        <div id="videoExportRow" class="share-primary-grid" style="margin-top:8px">
+          <button id="shareClipBtn" class="sec grow" type="button">🎬 Share Clip w/ Sound</button>
+          <button id="saveGalleryBtn" class="sec grow" type="button">💾 Save to Gallery</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Saved Stickers Library -->
+  <main id="sectionLibrary" class="main hidden">
+    <section class="card">
+      <div class="sec-hdr">
+        <h2>My Stickers</h2>
+        <span class="grow"></span>
+        <button id="libAddWaBtn" class="sec compact" type="button">➕ WA Tray</button>
+      </div>
+      <div id="libStatus" class="status">All your created stickers are saved here. Tap any sticker to play with sound, or tap 🔊 Send!</div>
+      <div id="libGrid" class="lib-grid"></div>
+    </section>
+  </main>
+
+  <!-- Native Pure-Kotlin WhatsApp 8-Digit Pairing Sheet (ZERO WebView!) -->
+  <div id="waModal" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="sec-hdr" style="margin-bottom:6px">
+        <h2>🔊 Link WhatsApp Audio</h2>
+        <span class="grow"></span>
+        <button id="waModalClose" class="sec compact" type="button">✕</button>
+      </div>
+      <div id="waModalUnlinked">
+        <p class="muted" style="margin:0 0 10px">
+          Connect directly via native WhatsApp socket (no browser, no QR code). Stays linked so you can send real tap-to-play <strong>🔊 Audio Stickers</strong> straight to your chats!
+        </p>
+        <div class="search-row">
+          <input id="waPhoneIn" type="tel" class="text-in grow" placeholder="Country code + number (e.g. 919876543210)" />
+          <button id="waGetCodeBtn" class="act" type="button">Get Code</button>
+        </div>
+        <div id="waCodeBox" class="code-box hidden">
+          <div class="muted">Enter this 8-character code in WhatsApp:</div>
+          <div id="waCodeText" class="pair-code num">---- ----</div>
+          <div class="row" style="justify-content:center;margin-top:8px">
+            <button id="waCopyCodeBtn" class="sec compact" type="button">📋 Copy Code</button>
+            <button id="waOpenAppBtn" class="act compact" type="button">Open WhatsApp →</button>
+          </div>
+          <div class="muted" style="margin-top:8px;font-size:11.5px">
+            WhatsApp → ⋮ Menu → <strong>Linked Devices</strong> → <strong>Link a Device</strong> → <strong>Link with phone number instead</strong>
+          </div>
+        </div>
+      </div>
+
+      <div id="waModalConnected" class="hidden">
+        <div class="connected-banner">
+          <span class="dot-ok">●</span>
+          <div>
+            <strong id="waConnPhone">Connected</strong>
+            <div class="muted">Ready to send tap-to-play 🔊 Audio Stickers directly!</div>
+          </div>
+        </div>
+        <button id="waUnlinkBtn" class="sec full-btn" style="margin-top:12px;color:var(--err)" type="button">Unlink Device</button>
+      </div>
+
+      <div id="waModalStatus" class="status"></div>
+    </div>
+  </div>
+
+  <audio id="auxAudio" preload="auto"></audio>
+  <script src="./convert.js"></script>
+  <script src="./studio.js"></script>
+</body>
+</html>
