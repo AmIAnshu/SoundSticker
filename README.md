@@ -22,7 +22,7 @@
 
 ---
 
-## Installation
+## Installation (Desktop)
 
 Works on **Chrome 111+**, **Brave**, **Edge**, **Opera**, **Vivaldi**, and **Arc** *(Firefox & Safari are unsupported due to missing WebP canvas / WebCodecs Opus encoding)*.
 
@@ -31,6 +31,13 @@ Works on **Chrome 111+**, **Brave**, **Edge**, **Opera**, **Vivaldi**, and **Arc
 3. Turn on **Developer mode** (top right) and click **Load unpacked**.
 4. Select the extracted **SoundSticker** folder.
 5. Open [web.whatsapp.com](https://web.whatsapp.com/), click the **SoundSticker** icon in your toolbar, and start making stickers.
+
+## Installation (Android Phone — Mises / Kiwi Browser)
+
+1. Install **Mises Browser** (Play Store) on your Android phone.
+2. Download `SoundSticker-v1.4.0.zip` from [Releases](https://github.com/AmIAnshu/SoundSticker/releases).
+3. In Mises Browser, open the **Extensions** button → toggle **Developer mode** ON → tap **`+ (from .zip/.crx/.user.js)`** → pick `SoundSticker-v1.4.0.zip`.
+4. Open [web.whatsapp.com](https://web.whatsapp.com/) with **Desktop site** enabled, link WhatsApp once, and tap the floating **`🔊 Sticker`** button!
 
 ---
 

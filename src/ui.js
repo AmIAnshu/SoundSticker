@@ -316,6 +316,45 @@
     background: var(--warn-bg); border: 1px solid var(--warn);
     color: var(--fg); font-size: 12.5px; line-height: 1.4;
   }
+
+  /* Mobile browser floating quick-launch button (only shown on touch devices like Android Mises/Kiwi) */
+  .mobile-fab {
+    position: fixed; right: 16px; bottom: 86px; z-index: 2147483000;
+    height: 48px; padding: 0 16px; border-radius: 99px; border: none;
+    background: #00a884; color: #ffffff; font-weight: 700; font-size: 14px;
+    display: inline-flex; align-items: center; gap: 7px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34); cursor: pointer;
+    touch-action: manipulation;
+  }
+  .mobile-fab:active { transform: scale(0.95); }
+
+  /* Mobile touch ergonomics (Android Mises / Kiwi / Edge even in Desktop Site mode) */
+  @media (pointer: coarse), (max-width: 680px) {
+    .overlay { padding: 6px; align-items: flex-end; }
+    .panel { width: 98vw; max-height: 94dvh; border-radius: 16px; font-size: 14px; }
+    .hdr { padding: 12px 14px 0; }
+    .body-wrap { padding: 10px 14px 0; }
+    .footer-tools { padding: 4px 14px 0; }
+    section { padding: 12px; }
+    button.act, button.sec, .tabs button { min-height: 40px; }
+    .search-wrap { min-width: 160px; }
+    .results { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .track { height: 46px; margin: 16px 12px 8px; }
+    .track.audio { height: 54px; }
+    .track .handle { width: 26px; margin-left: -13px; border-radius: 7px; }
+    .track .handle::before { content: ""; position: absolute; inset: -8px -10px; }
+    .track .handle::after { left: 10px; top: 15px; bottom: 15px; }
+    .crop-h { width: 24px; height: 24px; border-radius: 6px; border-width: 2.5px; }
+    .crop-h::after { inset: -10px; }
+    .crop-h.nw { top: -12px; left: -12px; }
+    .crop-h.ne { top: -12px; right: -12px; }
+    .crop-h.sw { bottom: -12px; left: -12px; }
+    .crop-h.se { bottom: -12px; right: -12px; }
+    .crop-h.n, .crop-h.s, .crop-h.w, .crop-h.e { display: none; }
+    .crop-side { width: 100%; flex-direction: row; justify-content: flex-start; gap: 12px; }
+    .trim { grid-template-columns: auto 1fr; }
+    input[type=text].meta-in { width: 100%; }
+  }
   `;
 
   function h(tag, props, ...children) {
@@ -2131,9 +2170,21 @@
     const overlay = h("div", { class: "overlay", style: "display:none" }, panel);
     root.append(overlay);
 
+    // Floating 1-tap quick-launch button for mobile browsers (Mises / Kiwi / Edge Android)
+    const isTouchDevice =
+      /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || "") ||
+      (navigator.maxTouchPoints > 0 && window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    let mobileFab = null;
+    if (isTouchDevice) {
+      mobileFab = h("button", { class: "mobile-fab", type: "button", title: "Open SoundSticker" }, "🔊 Sticker");
+      mobileFab.addEventListener("click", () => open());
+      root.append(mobileFab);
+    }
+
     const open = () => {
       panel.classList.toggle("dark", isDark());
       overlay.style.display = "";
+      if (mobileFab) mobileFab.style.display = "none";
       G.forms[active].show(true);
       checkHelper();
       checkBrowserCaps();
@@ -2144,6 +2195,7 @@
       G.closePopups();
       G.forms.forEach((f) => f.stop());
       overlay.style.display = "none";
+      if (mobileFab) mobileFab.style.display = "";
     }
     const toggle = () => (overlay.style.display === "none" ? open() : close());
     window.addEventListener("message", (ev) => {

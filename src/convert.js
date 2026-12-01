@@ -9,8 +9,18 @@
   const SAFE_BYTES = 900_000;          // margen para la estimación (verde = estimado ≤ 900 KB)
   const MAX_AUDIO_BYTES = 1_000_000;   // límite de WhatsApp Web para el audio del sticker
   const SAMPLE_RATE = 48000;
-  const CAPTURE_MEM_BYTES = 320e6;     // memoria máxima para los cuadros capturados (10 s a 30 fps caben a 512 px)
+  // Detect touch mobile browsers (works even when "Desktop site" is enabled on Android Mises/Kiwi/Edge)
+  function isTouchMobile() {
+    if (typeof navigator === "undefined") return false;
+    if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || "")) return true;
+    try {
+      return navigator.maxTouchPoints > 0 && typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    } catch { return false; }
+  }
+  const MOBILE_MODE = isTouchMobile();
+  const CAPTURE_MEM_BYTES = MOBILE_MODE ? 180e6 : 320e6;
   const SIDES = [512, 448, 384, 320, 256, 224, 192, 160, 128, 96, 64];
+  const MOBILE_SAMPLE_SIDES = [384, 320, 256, 192, 128, 96];
   const FPS_LIST = [30, 25, 20, 15, 12, 10, 8, 6, 5];
   const Q_MIN = 0.15;
   // Calidad WebP por lado: con menos píxeles conviene comprimir menos.
@@ -24,8 +34,9 @@
     return (FPS_SCORE[fps] || 0) + (40 * side) / 512 - (side < 192 ? (192 - side) / 3 : 0);
   }
 
-  // fps de captura según la duración: lo que puede llegar a caber en 1 MB.
+  // fps de captura según la duración: on mobile, match 15 fps cap so reading frames is 5-10x faster.
   function captureFpsFor(dur) {
+    if (MOBILE_MODE) return dur <= 4 ? 15 : dur <= 12 ? 12 : 10;
     return dur <= 10 ? 30 : dur <= 20 ? 25 : dur <= 40 ? 20 : dur <= 80 ? 15 : 12;
   }
 
@@ -50,29 +61,27 @@
         // Algunos videos recortados conservan marcas de tiempo que no empiezan en 0
         // (p. ej. empiezan en 130 s). Chrome se posiciona en el primer cuadro: ese es el desfase.
         v._waasOffset = Number.isFinite(v.currentTime) ? v.currentTime : 0;
-        if (v.readyState < 4) {
-          await new Promise((r) => { const t = setTimeout(r, 5000); v.addEventListener("canplaythrough", () => { clearTimeout(t); r(); }, { once: true }); });
+        if (v.readyState < 3) {
+          await new Promise((r) => { const t = setTimeout(r, 2000); v.addEventListener("canplay", () => { clearTimeout(t); r(); }, { once: true }); });
         }
-        // Chrome solo corrige la duración cuando llega al final del archivo: se salta al final
-        // mientras la duración siga creciendo, y luego se vuelve al inicio.
-        const seekWait = (t) => new Promise((r) => {
-          const to = setTimeout(r, 3000);
-          v.addEventListener("seeked", () => { clearTimeout(to); r(); }, { once: true });
-          v.currentTime = t;
-        });
+        // Only run end-seek duration recovery when the container omits duration (e.g., WebM Infinity)
         const initialDuration = v.duration;
-        // Fix WebM files whose container omits duration metadata (duration === Infinity)
-        if (!Number.isFinite(v.duration)) {
+        if (!Number.isFinite(v.duration) || v.duration <= 0) {
+          const seekWait = (t) => new Promise((r) => {
+            const to = setTimeout(r, 2500);
+            v.addEventListener("seeked", () => { clearTimeout(to); r(); }, { once: true });
+            v.currentTime = t;
+          });
           await seekWait(1e7);
           await sleep(40);
+          for (let i = 0; i < 4 && Number.isFinite(v.duration); i++) {
+            const d = v.duration;
+            await seekWait(Math.max(0, d - 0.01));
+            await sleep(40);
+            if (!(v.duration > d + 0.01)) break;
+          }
+          await seekWait(v._waasOffset);
         }
-        for (let i = 0; i < 8 && Number.isFinite(v.duration); i++) {
-          const d = v.duration;
-          await seekWait(Math.max(0, d - 0.01));
-          await sleep(40);
-          if (!(v.duration > d + 0.01)) break;
-        }
-        await seekWait(v._waasOffset);
         if (!Number.isFinite(v.duration) || v.duration <= 0) {
           URL.revokeObjectURL(url);
           return reject(new Error("Could not determine video duration (unsupported or corrupted file)."));
@@ -170,9 +179,9 @@
       const snap = makeSnapper(side, mode, crop);
       let next = 0, last = null, pendingFirst = 0, done = false, presented = 0;
       // El elemento se adjunta al documento (casi invisible) para que Chrome componga sus cuadros.
-      v.style.cssText = "position:fixed;right:0;bottom:0;width:4px;height:4px;opacity:0.01;pointer-events:none;z-index:-1";
+      v.style.cssText = "position:fixed;right:0;bottom:0;width:8px;height:8px;opacity:0.01;pointer-events:none;z-index:1";
       document.body.appendChild(v);
-      let watchdog = setTimeout(() => finish(new Error("Playback produced no frames")), 4000);
+      let watchdog = setTimeout(() => finish(new Error("Playback produced no frames")), 3000);
       const finish = (err) => {
         if (done) return;
         done = true;
@@ -191,7 +200,7 @@
         if (done) return;
         if (signal && signal.aborted) return finish(new DOMException("Cancelled by user", "AbortError"));
         clearTimeout(watchdog);
-        watchdog = setTimeout(() => finish(new Error("Playback stalled")), 4000);
+        watchdog = setTimeout(() => finish(new Error("Playback stalled")), 3000);
         presented++;
         const mt = meta.mediaTime;
         // Los puntos de muestreo anteriores a este cuadro pertenecen al cuadro previo.
@@ -201,14 +210,16 @@
         if (last && !last.used) last.bmpPromise.then((b) => b.close());
         last = snap(v);
         if (pendingFirst) { for (let i = 0; i < pendingFirst; i++) slots[i] = last; last.used = true; pendingFirst = 0; }
-        if (onProgress && presented % 10 === 0) onProgress(`Reading frames ${next}/${n}`, next / n);
+        if (onProgress && (presented % 5 === 0 || next >= n)) onProgress(`Reading frames ${Math.min(next, n)}/${n}`, Math.min(1, next / n));
         if (next >= n || mt >= tEnd || v.ended) return finish();
         v.requestVideoFrameCallback(cb);
       };
       v.addEventListener("ended", () => finish(), { once: true });
       seek(v, t0).then(() => {
         v.requestVideoFrameCallback(cb);
-        v.playbackRate = 1;
+        v.muted = true;
+        v.preservesPitch = false;
+        v.playbackRate = MOBILE_MODE ? Math.min(3.0, Math.max(2.0, 36 / fps)) : 1;
         return v.play();
       }).catch((e) => finish(e));
     });
@@ -550,9 +561,14 @@
     for (let i = 0; i < qList.length; i++) {
       const q = qList[i];
       // Con la muestra del análisis se salta directo a una calidad que probablemente quepa.
-      if (best && an.sampleBytes && i < qList.length - 1) {
-        const ratio = sampleAvg(an, side, q) / sampleAvg(an, side, best.q);
-        if (ratio > 0 && best.bytes.length * ratio > MAX_STICKER_BYTES * 0.98) { attempts.push({ q, saltado: true, previsto: Math.round(best.bytes.length * ratio) }); continue; }
+      if (an.sampleBytes && i < qList.length - 1) {
+        if (best) {
+          const ratio = sampleAvg(an, side, q) / sampleAvg(an, side, best.q);
+          if (ratio > 0 && best.bytes.length * ratio > MAX_STICKER_BYTES * 0.98) { attempts.push({ q, saltado: true, previsto: Math.round(best.bytes.length * ratio) }); continue; }
+        } else if (an.distinct && an.distinct[fps]) {
+          const pred = (sampleAvg(an, side, q) + 32) * an.distinct[fps] + 500;
+          if (pred > MAX_STICKER_BYTES * 1.08) { attempts.push({ q, saltado: true, previsto: Math.round(pred) }); continue; }
+        }
       }
       const cache = new Map();
       const out = [];
@@ -869,18 +885,21 @@
 
     const captureFps = captureFpsFor(dur);
     const slots = Math.ceil(capDur * captureFps);
-    const captureSide = Math.max(64, Math.min(SIDE, Math.floor(Math.sqrt(CAPTURE_MEM_BYTES / (4 * slots)))));
+    const maxVideoSide = MOBILE_MODE ? 384 : SIDE;
+    const captureSide = Math.max(64, Math.min(maxVideoSide, Math.floor(Math.sqrt(CAPTURE_MEM_BYTES / (4 * slots)))));
     log("info", "analizar:parametros", {
       tipo: visual.kind, archivo: visual.file.name, bytes: visual.file.size, inicio: visual.start || 0, duracionImagen: vDur,
-      audioAparte: audio.file !== visual.file, duracionAudio: audio.dur, ajuste: fit, duracionSticker: dur, modo: mode, crop, captureFps, captureSide,
+      audioAparte: audio.file !== visual.file, duracionAudio: audio.dur, ajuste: fit, duracionSticker: dur, modo: mode, crop, captureFps, captureSide, mobileMode: MOBILE_MODE,
     });
     const capProg = (t, f) => prog(t, f * 0.8);
     const captured = visual.kind === "gif"
       ? await captureAnimation(visual.file, capDur, captureFps, captureSide, mode, capProg, signal, crop)
-      : await captureFrames(visual.file, visual.start || 0, capDur, captureFps, captureSide, mode, capProg, signal, "saltos", crop);
+      : await captureFrames(visual.file, visual.start || 0, capDur, captureFps, captureSide, mode, capProg, signal, MOBILE_MODE ? "reproduccion" : "saltos", crop);
     const frames = fitTimeline(captured, capDur, dur, captureFps, fit);
     try {
-      const sides = SIDES.filter((x) => x <= captureSide);
+      const sidePool = MOBILE_MODE ? MOBILE_SAMPLE_SIDES : SIDES;
+      const sides = sidePool.filter((x) => x <= captureSide);
+      if (!sides.length) sides.push(64);
       const fpsList = FPS_LIST.filter((x) => x <= captureFps);
       // Cuadros distintos para cada fps (los repetidos se fusionan y casi no pesan).
       const distinct = {};
@@ -893,11 +912,10 @@
         }
         distinct[f] = d;
       }
-      // Muestra: hasta 24 cuadros distintos repartidos por el tramo, con un desplazamiento
-      // irregular para no coincidir con contenidos que se repiten en ciclos (p. ej. cada segundo).
+      // Muestra: 6 cuadros en móvil (~10x más rápido) o 24 en escritorio.
       const uniq = [];
       for (let i = 0; i < frames.length; i++) if (!i || (frames[i] !== frames[i - 1] && !sameFrameFp(frames[i].fp, frames[i - 1].fp))) uniq.push(frames[i]);
-      const M = Math.min(24, uniq.length);
+      const M = Math.min(MOBILE_MODE ? 6 : 24, uniq.length);
       const sample = Array.from({ length: M }, (_, i) => uniq[Math.min(uniq.length - 1, Math.floor(((i + ((i * 0.618) % 1)) * uniq.length) / M))]);
       const sampleBytes = {};
       let done = 0;
@@ -905,7 +923,8 @@
         const canvas = new OffscreenCanvas(side, side);
         const ctx = canvas.getContext("2d");
         sampleBytes[side] = {};
-        for (const q of [Q_BY_SIDE[side], 0.35, Q_MIN]) {
+        const qs = MOBILE_MODE ? [Q_BY_SIDE[side], Q_MIN] : [Q_BY_SIDE[side], 0.35, Q_MIN];
+        for (const q of qs) {
           if (sampleBytes[side][q] != null) continue;
           let sum = 0;
           for (const f of sample) { checkAbort(signal); sum += (await encodeStaticFrame(f.bmp, q, canvas, ctx)).payload.length; }
