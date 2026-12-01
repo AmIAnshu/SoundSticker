@@ -21,12 +21,12 @@ Native Android app to create and send **real tap-to-play 🔊 WhatsApp Audio Sti
 
 ## Install APK on Android (8.0+)
 
-1. Download `SoundSticker-v1.6.0-android.apk` from the [Android GitHub Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.6.0).
+1. Download `SoundSticker-v1.6.1-android.apk` from the [Android GitHub Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.6.1).
 2. Tap the APK on your phone to install *(enable **Install unknown apps** if prompted)*.
 3. Or install/update via USB (preserves your linked WhatsApp session & saved stickers on v1.6.0+):
 
 ```bash
-adb install -r SoundSticker-v1.6.0-android.apk
+adb install -r SoundSticker-v1.6.1-android.apk
 ```
 
 > **Upgrading from v1.5.0 (debug-signed) to v1.6.0 (release-signed)?** Uninstall the old v1.5.0 APK once before installing v1.6.0 because v1.6.0 uses a proper RSA-4096 release signing certificate. All future updates (`v1.6.x+`) install directly in-place without uninstalling.

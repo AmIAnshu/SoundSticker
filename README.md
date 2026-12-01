@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.6.0"><strong>📱 Download Android App (Signed Release APK)</strong></a>
+  <a href="https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.6.1"><strong>📱 Download Android App (Signed Release APK)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.6.0"><strong>💻 Download Browser Extension (ZIP)</strong></a>
   &nbsp;·&nbsp;
@@ -22,7 +22,7 @@
 
 | Platform | Download | How It Sends Audio Stickers |
 | --- | --- | --- |
-| **Android App (Recommended for Mobile)** | [`SoundSticker-v1.6.0-android.apk`](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.6.0) *(Android Release)* | Pure-Kotlin WhatsApp Multi-Device engine (`:wa-core`, zero WebView). Link once with an 8-digit code on the **same phone** and send real tap-to-play `🔊` Audio Stickers at **30 fps**. Signed RSA-4096 Release APK with AndroidKeyStore encryption. |
+| **Android App (Recommended for Mobile)** | [`SoundSticker-v1.6.1-android.apk`](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.6.1) *(Android Release)* | Pure-Kotlin WhatsApp Multi-Device engine (`:wa-core`, zero WebView). Link once with an 8-digit code on the **same phone** and send real tap-to-play `🔊` Audio Stickers at **30 fps**. Signed RSA-4096 Release APK with AndroidKeyStore encryption. |
 | **Desktop Browser Extension** | [`SoundSticker-v1.6.0-extension.zip`](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.6.0) *(Extension Release)* | Runs inside [web.whatsapp.com](https://web.whatsapp.com/) on Chrome 111+, Brave, Edge, Opera, Vivaldi, and Arc. |
 | **Android Browser Extension** | [`SoundSticker-v1.6.0-extension.zip`](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.6.0) *(Extension Release)* | Optional alternative via **Mises Browser** or **Kiwi Browser** on Android. |
 
@@ -49,11 +49,11 @@ Requires **Android 8.0+ (API 26+)**.
 
 ### 1. Install the APK
 
-1. Open the [Android Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.6.0) on your phone and download **`SoundSticker-v1.6.0-android.apk`**.
+1. Open the [Android Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.6.1) on your phone and download **`SoundSticker-v1.6.1-android.apk`**.
 2. Tap the downloaded APK to install *(allow **Install unknown apps** for your browser/files app if prompted)*.
 3. *(Optional, via PC + USB)*:
    ```bash
-   adb install -r SoundSticker-v1.6.0-android.apk
+   adb install -r SoundSticker-v1.6.1-android.apk
    ```
 
 ### 2. Link WhatsApp Once (Same Phone — No Second Device Needed)

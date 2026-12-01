@@ -171,17 +171,58 @@
   $("waModalClose").addEventListener("click", closeWaModal);
   $("waModal").addEventListener("click", (ev) => { if (ev.target === $("waModal")) closeWaModal(); });
 
+  // Restore saved country code (default India +91) and local phone number
+  (() => {
+    const savedCc = localStorage.getItem("ss_cc");
+    if (savedCc !== null && $("waCountryCode")) {
+      const hasOpt = [...$("waCountryCode").options].some((o) => o.value === savedCc);
+      if (hasOpt) $("waCountryCode").value = savedCc;
+    }
+    const savedLocal = localStorage.getItem("ss_phone_local");
+    if (savedLocal && $("waPhoneIn")) $("waPhoneIn").value = savedLocal;
+  })();
+
+  function buildFullPairingPhone(countryCode, rawInput) {
+    const trimmed = String(rawInput || "").trim();
+    const hasExplicitPlus = trimmed.startsWith("+");
+    let digits = trimmed.replace(/\D/g, "");
+    if (!digits) return "";
+    const cc = String(countryCode || "").replace(/\D/g, "");
+    if (hasExplicitPlus || !cc) {
+      return digits.replace(/^0+/, "");
+    }
+    // Strip national leading 0s (e.g. 09876543210 -> 9876543210)
+    digits = digits.replace(/^0+/, "");
+    // Avoid double-prefixing if user already pasted full code + number (e.g. 919876543210 with +91 selected),
+    // while keeping 10-digit local numbers that start with "91" (e.g. 9123456789 -> 919123456789).
+    if (digits.startsWith(cc) && digits.length >= 11 && digits.length >= cc.length + 9) {
+      return digits;
+    }
+    return cc + digits;
+  }
+
+  $("waCountryCode").addEventListener("change", () => {
+    const cc = $("waCountryCode").value;
+    localStorage.setItem("ss_cc", cc);
+    $("waPhoneIn").placeholder = cc ? "Phone number (e.g. 9876543210)" : "Full code + number (e.g. 919876543210)";
+  });
+
   $("waGetCodeBtn").addEventListener("click", async () => {
-    const phone = $("waPhoneIn").value.trim();
-    if (!phone) {
-      $("waModalStatus").textContent = "Enter your WhatsApp number with country code (e.g. 919876543210).";
+    const cc = $("waCountryCode").value;
+    const rawPhone = $("waPhoneIn").value.trim();
+    const phone = buildFullPairingPhone(cc, rawPhone);
+    if (!phone || phone.length < 7 || phone.length > 15) {
+      $("waModalStatus").textContent = cc
+        ? `Enter a valid phone number for +${cc}.`
+        : "Enter your full WhatsApp number with country code (e.g. 919876543210).";
       $("waModalStatus").className = "status err";
       return;
     }
-    localStorage.setItem("ss_phone", phone);
+    localStorage.setItem("ss_cc", cc);
+    localStorage.setItem("ss_phone_local", rawPhone);
     $("waGetCodeBtn").disabled = true;
     $("waCodeBox").classList.add("hidden");
-    $("waModalStatus").textContent = "Connecting to WhatsApp server & generating 8-digit code…";
+    $("waModalStatus").textContent = `Connecting (+${phone}) & generating 8-digit code…`;
     $("waModalStatus").className = "status";
     try {
       const res = await nativeCall("requestWaPairingCode", [phone]);
