@@ -9,7 +9,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AmIAnshu/SoundSticker/releases/latest"><strong>⬇️ Download Latest Release (Android APK + Extension ZIP)</strong></a>
+  <a href="https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.5.0"><strong>📱 Download Android App (APK)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.5.0"><strong>💻 Download Browser Extension (ZIP)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/AmIAnshu/SoundSticker/releases"><strong>All Releases</strong></a>
 </p>
 
 ---
@@ -18,9 +22,9 @@
 
 | Platform | Download | How It Sends Audio Stickers |
 | --- | --- | --- |
-| **Android App (Recommended for Mobile)** | `SoundSticker-v1.5.0-android.apk` from [Releases](https://github.com/AmIAnshu/SoundSticker/releases/latest) | Pure-Kotlin WhatsApp Multi-Device engine (`:wa-core`, zero WebView). Link once with an 8-digit code on the **same phone** and send real tap-to-play `🔊` Audio Stickers at **30 fps**. |
-| **Desktop Browser Extension** | `SoundSticker-v1.5.0-extension.zip` from [Releases](https://github.com/AmIAnshu/SoundSticker/releases/latest) | Runs inside [web.whatsapp.com](https://web.whatsapp.com/) on Chrome 111+, Brave, Edge, Opera, Vivaldi, and Arc. |
-| **Android Browser Extension** | `SoundSticker-v1.5.0-extension.zip` from [Releases](https://github.com/AmIAnshu/SoundSticker/releases/latest) | Optional alternative via **Mises Browser** or **Kiwi Browser** on Android. |
+| **Android App (Recommended for Mobile)** | [`SoundSticker-v1.5.0-android.apk`](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.5.0) *(Android Release)* | Pure-Kotlin WhatsApp Multi-Device engine (`:wa-core`, zero WebView). Link once with an 8-digit code on the **same phone** and send real tap-to-play `🔊` Audio Stickers at **30 fps**. |
+| **Desktop Browser Extension** | [`SoundSticker-v1.5.0-extension.zip`](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.5.0) *(Extension Release)* | Runs inside [web.whatsapp.com](https://web.whatsapp.com/) on Chrome 111+, Brave, Edge, Opera, Vivaldi, and Arc. |
+| **Android Browser Extension** | [`SoundSticker-v1.5.0-extension.zip`](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.5.0) *(Extension Release)* | Optional alternative via **Mises Browser** or **Kiwi Browser** on Android. |
 
 ---
 
@@ -45,7 +49,7 @@ Requires **Android 8.0+ (API 26+)**.
 
 ### 1. Install the APK
 
-1. Open [Releases](https://github.com/AmIAnshu/SoundSticker/releases/latest) on your phone and download **`SoundSticker-v1.5.0-android.apk`**.
+1. Open the [Android Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.5.0) on your phone and download **`SoundSticker-v1.5.0-android.apk`**.
 2. Tap the downloaded APK to install *(allow **Install unknown apps** for your browser/files app if prompted)*.
 3. *(Optional, via PC + USB)*:
    ```bash
@@ -84,7 +88,7 @@ Works on **Chrome 111+**, **Brave**, **Edge**, **Opera**, **Vivaldi**, and **Arc
 
 ### Option A: From Releases ZIP (Recommended)
 
-1. Download **`SoundSticker-v1.5.0-extension.zip`** from [Releases](https://github.com/AmIAnshu/SoundSticker/releases/latest) and extract the folder.
+1. Download **`SoundSticker-v1.5.0-extension.zip`** from the [Extension Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.5.0) and extract the folder.
 2. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).
 3. Turn on **Developer mode** (top right) and click **Load unpacked**.
 4. Select the extracted **SoundSticker** folder.
@@ -115,7 +119,7 @@ npm run helper
 If you prefer using WhatsApp Web inside a mobile browser instead of the native Android APK:
 
 1. Install **Mises Browser** (Play Store) on your Android phone.
-2. Download **`SoundSticker-v1.5.0-extension.zip`** from [Releases](https://github.com/AmIAnshu/SoundSticker/releases/latest).
+2. Download **`SoundSticker-v1.5.0-extension.zip`** from the [Extension Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.5.0).
 3. In Mises Browser, open **Extensions** → toggle **Developer mode** ON → tap **`+ (from .zip/.crx/.user.js)`** → select `SoundSticker-v1.5.0-extension.zip`.
 4. Open [web.whatsapp.com](https://web.whatsapp.com/) with **Desktop site** enabled, link WhatsApp once, and tap the floating **`🔊 Sticker`** button.
 
