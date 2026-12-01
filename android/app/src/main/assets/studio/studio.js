@@ -69,6 +69,7 @@
   const fmtT = (t) => (t >= 60 ? Math.floor(t / 60) + ":" + (t % 60).toFixed(2).padStart(5, "0") : t.toFixed(2) + " s");
   const fmtB = (b) => (b >= 1e6 ? (b / 1e6).toFixed(2) + " MB" : Math.round(b / 1000) + " KB");
   const looksLikeYtUrl = (s) => /(?:youtube\.com\/(?:watch\?|shorts\/|embed\/|live\/)|youtu\.be\/)/i.test(String(s || "").trim());
+  const looksLikeIgUrl = (s) => /(?:instagram\.com|instagr\.am)\/(?:[^/\s]+\/)?(?:reel|reels|p|tv|share)\//i.test(String(s || "").trim());
 
   // ============================================================ App State
   const state = {
@@ -356,9 +357,9 @@
 
   $("ytInput").addEventListener("input", () => {
     const v = $("ytInput").value.trim();
-    $("ytSearchBtn").textContent = looksLikeYtUrl(v) ? "Load" : "Search";
+    $("ytSearchBtn").textContent = looksLikeIgUrl(v) ? "Load Reel" : looksLikeYtUrl(v) ? "Load" : "Search";
     clearTimeout(acTimer);
-    if (v.length < 2 || looksLikeYtUrl(v)) { hideAc(); return; }
+    if (v.length < 2 || looksLikeYtUrl(v) || looksLikeIgUrl(v)) { hideAc(); return; }
     acTimer = setTimeout(async () => {
       try {
         const res = await nativeCall("suggestYouTube", [v]);
@@ -392,7 +393,7 @@
     if (!btn) return;
     state.ytFilter = btn.dataset.filter;
     $("ytFilters").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === btn));
-    if ($("ytInput").value.trim() && !looksLikeYtUrl($("ytInput").value.trim())) doYouTubeSearchOrLoad();
+    if ($("ytInput").value.trim() && !looksLikeYtUrl($("ytInput").value.trim()) && !looksLikeIgUrl($("ytInput").value.trim())) doYouTubeSearchOrLoad();
   });
 
   $("ytStarters").addEventListener("click", (ev) => {
@@ -485,12 +486,42 @@
     }
   }
 
+  async function downloadInstagramUrl(rawUrl) {
+    $("ytGrid").querySelectorAll(".yt-card").forEach((c) => c.classList.remove("sel"));
+    $("ytCancelBtn").classList.remove("hidden");
+    $("ytSearchBtn").disabled = true;
+    setYtStatus("Fetching Instagram Reel…", 0.08);
+
+    try {
+      const res = await nativeCall("downloadInstagram", [rawUrl]);
+      setYtStatus("Opening Reel in trimmer…", 0.99);
+      const file = await fetchLocalFile(res.localUrl, res.filename, res.mimeType);
+      state.loadedTitle = res.title || file.name;
+      state.sourceCacheFileName = res.cacheFileName || null;
+      await loadVisualVideo(file, 0, false);
+      state.ytCollapsed = true;
+      updateYtCollapse();
+      setYtStatus("✓ Instagram Reel loaded! Trim your clip below and tap Create Sticker.", 0, "ok");
+      $("secTrim").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) {
+      const cancelled = e && e.name === "AbortError";
+      setYtStatus(cancelled ? "Download cancelled." : "Instagram error: " + e.message, 0, cancelled ? "" : "err");
+    } finally {
+      $("ytCancelBtn").classList.add("hidden");
+      $("ytSearchBtn").disabled = false;
+    }
+  }
+
   $("ytCancelBtn").addEventListener("click", () => window.AndroidStudio?.cancelDownload());
 
   async function doYouTubeSearchOrLoad() {
     const raw = $("ytInput").value.trim();
     if (!raw) return;
     hideAc();
+    if (looksLikeIgUrl(raw)) {
+      await downloadInstagramUrl(raw);
+      return;
+    }
     if (looksLikeYtUrl(raw)) {
       await downloadYouTubeItem(raw, "");
       return;
@@ -1430,6 +1461,13 @@
     setSourceTab("youtube");
     $("ytInput").value = d.url || "";
     downloadYouTubeItem(d.videoId || d.url, "", d.startSec || 0);
+  });
+
+  onNativeEvent("sharedInstagramUrl", (d) => {
+    setSourceTab("youtube");
+    $("ytInput").value = d.url || "";
+    $("ytSearchBtn").textContent = "Load Reel";
+    downloadInstagramUrl(d.url || "");
   });
 
   onNativeEvent("sharedLocalMedia", async (d) => {

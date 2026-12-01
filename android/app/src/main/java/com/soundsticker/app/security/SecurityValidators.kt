@@ -35,6 +35,8 @@ object SecurityValidators {
     private val JID_TARGET_RE = Regex("^[1-9][0-9]{6,14}@s\\.whatsapp\\.net$")
     private val WA_MEDIA_HOST_RE = Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)*\\.(whatsapp\\.net|whatsapp\\.com|fbcdn\\.net)$")
     private val GOOGLEVIDEO_HOST_RE = Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)*\\.googlevideo\\.com$")
+    private val IG_MEDIA_HOST_RE = Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)*\\.(cdninstagram\\.com|fbcdn\\.net)$")
+    private val IG_PAGE_HOSTS = setOf("instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am", "www.instagr.am")
 
     /** Only our local appassets Studio entry page may ever be navigated to inside the privileged WebView. */
     fun isAllowedWebViewNavigation(url: String?): Boolean {
@@ -86,6 +88,34 @@ object SecurityValidators {
     fun isAllowedWhatsAppMediaHost(host: String?): Boolean {
         if (host.isNullOrBlank() || host.length > 253) return false
         return WA_MEDIA_HOST_RE.matches(host.trim().lowercase())
+    }
+
+    /** Strictly validates Instagram page/share URLs (blocks SSRF on share-link redirects). */
+    fun isAllowedInstagramPageUrl(url: String?): Boolean {
+        if (url.isNullOrBlank() || url.length > 2048) return false
+        return try {
+            val uri = URI(url)
+            val scheme = uri.scheme?.lowercase() ?: return false
+            val host = uri.host?.lowercase() ?: return false
+            scheme == "https" && uri.userInfo == null && (uri.port == -1 || uri.port == 443) && host in IG_PAGE_HOSTS
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Strictly validates Instagram CDN MP4 stream URLs against SSRF (must be HTTPS cdninstagram.com or fbcdn.net). */
+    fun isAllowedInstagramMediaUrl(url: String?): Boolean {
+        if (url.isNullOrBlank() || url.length > 4096) return false
+        return try {
+            val uri = URI(url)
+            val scheme = uri.scheme?.lowercase() ?: return false
+            val host = uri.host?.lowercase() ?: return false
+            if (scheme != "https" || uri.userInfo != null) return false
+            if (uri.port != -1 && uri.port != 443) return false
+            IG_MEDIA_HOST_RE.matches(host)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** Sanitizes a filename extension against a strict media allowlist (blocks html/svg/js/apk/traversal). */

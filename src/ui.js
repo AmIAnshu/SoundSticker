@@ -408,6 +408,10 @@
     return /(?:youtube\.com\/(?:watch\?|shorts\/|embed\/|live\/)|youtu\.be\/)/i.test(String(text || "").trim());
   }
 
+  function looksLikeInstagramUrl(text) {
+    return /(?:instagram\.com|instagr\.am)\/(?:[^/\s]+\/)?(?:reel|reels|p|tv|share)\//i.test(String(text || "").trim());
+  }
+
   function streamYouTubeVideo(payload, { onStatus, onProgress, signal } = {}) {
     return new Promise((resolve, reject) => {
       const reqId = "st_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
@@ -453,7 +457,7 @@
       }
 
       window.addEventListener("message", onMsg);
-      window.postMessage({ __waas: "streamStart", reqId, payload: { action: "downloadYouTube", ...payload } }, location.origin);
+      window.postMessage({ __waas: "streamStart", reqId, payload: { action: payload.action || "downloadYouTube", ...payload } }, location.origin);
     });
   }
 
@@ -1452,11 +1456,11 @@
 
     // ============================================================ Tab 1: Search & Browse (Real YouTube Search + Load More + Autocomplete)
     function browseForm() {
-      const modeYtBtn = h("button", { class: "on", textContent: "YouTube Search / Link" });
+      const modeYtBtn = h("button", { class: "on", textContent: "YT / Insta Reels" });
       const modeSndBtn = h("button", { textContent: "Meme Soundboard" });
 
       // Search input + live YouTube autocomplete dropdown
-      const qIn = h("input", { type: "search", class: "search-in", autocomplete: "off", placeholder: "Search YouTube (e.g. cat meme) or paste any YouTube link…" });
+      const qIn = h("input", { type: "search", class: "search-in", autocomplete: "off", placeholder: "Search YouTube or paste YouTube / Instagram Reel link…" });
       const acMenu = h("div", { class: "ac-menu", style: "display:none" });
       const searchWrap = h("div", { class: "search-wrap" }, qIn, acMenu);
       const searchBtn = h("button", { class: "act", textContent: "Search" });
@@ -1479,7 +1483,7 @@
             activeFilter = fl.id;
             store.set("waas-yt-filter", fl.id);
             filterBtns.forEach((b, idx) => b.classList.toggle("on", FILTERS[idx].id === activeFilter));
-            if (qIn.value.trim() && !looksLikeYouTubeUrl(qIn.value.trim())) {
+            if (qIn.value.trim() && !looksLikeYouTubeUrl(qIn.value.trim()) && !looksLikeInstagramUrl(qIn.value.trim())) {
               doYouTubeSearchOrResolve();
             }
           },
@@ -1603,9 +1607,9 @@
 
       qIn.addEventListener("input", () => {
         const val = qIn.value.trim();
-        searchBtn.textContent = looksLikeYouTubeUrl(val) ? "Load Link" : "Search";
+        searchBtn.textContent = looksLikeInstagramUrl(val) ? "Load Reel" : looksLikeYouTubeUrl(val) ? "Load Link" : "Search";
         clearTimeout(s.acTimer);
-        if (val.length < 2 || looksLikeYouTubeUrl(val)) {
+        if (val.length < 2 || looksLikeYouTubeUrl(val) || looksLikeInstagramUrl(val)) {
           hideAutocomplete();
           return;
         }
@@ -1731,7 +1735,7 @@
         resultsScroll.style.display = "";
       }
 
-      async function downloadAndLoadYouTube({ videoId, url, title, startSec = 0 }, cardEl = null) {
+      async function downloadAndLoadYouTube({ action = "downloadYouTube", videoId, url, title, startSec = 0 }, cardEl = null) {
         if (s.dlAbort) s.dlAbort.abort();
         const ac = new AbortController();
         s.dlAbort = ac;
@@ -1741,11 +1745,11 @@
 
         cancelDlBtn.style.display = "";
         searchBtn.disabled = true;
-        setDlStatus(`Loading ${title ? "“" + title + "”" : "YouTube video"}…`, 0.05);
+        setDlStatus(`Loading ${title ? "“" + title + "”" : "video"}…`, 0.05);
 
         try {
           const downloaded = await streamYouTubeVideo(
-            { videoId, url, title, startSec, helperUrl: G.helperUrl },
+            { action, videoId, url, title, startSec, helperUrl: G.helperUrl },
             {
               signal: ac.signal,
               onStatus: (m) => setDlStatus(m, 0.08),
@@ -1797,6 +1801,10 @@
         if (!raw) return;
         hideAutocomplete();
 
+        if (looksLikeInstagramUrl(raw)) {
+          await downloadAndLoadYouTube({ action: "downloadInstagram", url: raw, title: "Instagram Reel" });
+          return;
+        }
         if (looksLikeYouTubeUrl(raw)) {
           await downloadAndLoadYouTube({ url: raw });
           return;

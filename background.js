@@ -13,6 +13,7 @@ import {
   isAllowedVideoStreamUrl,
 } from "./src/providers/youtube.js";
 import { searchMyInstants, isAllowedMyInstantsAudioUrl } from "./src/providers/myinstants.js";
+import { resolveInstagramStream, isAllowedInstagramMediaUrl } from "./src/providers/instagram.js";
 import { DEFAULT_HELPER_URL, normalizeHelperUrl, checkHelperHealth, fetchClipFromHelper } from "./src/providers/helper.js";
 
 const WA_URL = "https://web.whatsapp.com/";
@@ -146,6 +147,24 @@ async function ensureHeaderRules() {
           resourceTypes: ["xmlhttprequest", "other"],
         },
       },
+      {
+        id: 104,
+        priority: 1,
+        action: {
+          type: "modifyHeaders",
+          requestHeaders: [
+            { header: "origin", operation: "set", value: "https://www.instagram.com" },
+            { header: "referer", operation: "set", value: "https://www.instagram.com/" },
+            { header: "sec-fetch-dest", operation: "set", value: "empty" },
+            { header: "sec-fetch-mode", operation: "set", value: "cors" },
+            { header: "sec-fetch-site", operation: "set", value: "same-origin" },
+          ],
+        },
+        condition: {
+          urlFilter: "||instagram.com/api/*__waas=1",
+          resourceTypes: ["xmlhttprequest", "other"],
+        },
+      },
     ];
     const videoRule = {
       id: 103,
@@ -173,14 +192,14 @@ async function ensureHeaderRules() {
     };
     try {
       await chrome.declarativeNetRequest.updateSessionRules({
-        removeRuleIds: [101, 102, 103],
+        removeRuleIds: [101, 102, 103, 104],
         addRules: [...coreRules, videoRule],
       });
     } catch (e) {
-      // Fallback: if excludedInitiatorDomains isn't supported on an older browser, still register core rules 101+102
+      // Fallback: if excludedInitiatorDomains isn't supported on an older browser, still register core rules
       try {
         await chrome.declarativeNetRequest.updateSessionRules({
-          removeRuleIds: [101, 102, 103],
+          removeRuleIds: [101, 102, 103, 104],
           addRules: coreRules,
         });
       } catch (e2) {
@@ -467,6 +486,81 @@ async function streamYouTubeToPort(port, msg, signal) {
   }
 }
 
+async function streamInstagramToPort(port, msg, signal) {
+  const post = (obj) => {
+    try { port.postMessage(obj); } catch { /* port closed */ }
+  };
+  const keepalive = setInterval(() => post({ type: "ping" }), KEEPALIVE_MS);
+
+  try {
+    if (!msg.url) throw new Error("Missing Instagram Reel URL");
+    await ensureHeaderRules();
+    post({ type: "status", message: "Fetching Instagram Reel…" });
+
+    const streamInfo = await resolveInstagramStream(msg.url);
+    if (!isAllowedInstagramMediaUrl(streamInfo.url)) {
+      throw new Error("Blocked untrusted Instagram media host");
+    }
+
+    const title = streamInfo.title || `Instagram Reel (${streamInfo.shortcode})`;
+    const filename = sanitizeFilename(title, `ig-${streamInfo.shortcode}`, ".mp4");
+    post({ type: "status", message: `Downloading “${title}”…`, title, total: streamInfo.contentLength || 0 });
+
+    const res = await fetch(streamInfo.url, { method: "GET", credentials: "omit", signal });
+    if (!res.ok) throw new Error(`Instagram video download failed (HTTP ${res.status})`);
+    if (res.url && !isAllowedInstagramMediaUrl(res.url)) {
+      await res.body?.cancel?.().catch(() => {});
+      throw new Error("Blocked Instagram video redirect to untrusted host");
+    }
+    if (!res.body) throw new Error("Browser returned an empty Instagram video stream");
+
+    const total = Number(res.headers.get("content-length") || 0);
+    if (total > MAX_VIDEO_BYTES) {
+      await res.body.cancel().catch(() => {});
+      throw new Error("Instagram video exceeds 80 MB limit.");
+    }
+
+    const reader = res.body.getReader();
+    let loaded = 0;
+    let pending = [];
+    let pendingLen = 0;
+
+    const flush = () => {
+      if (!pendingLen) return;
+      const joined = pending.length === 1 ? pending[0] : concatBuffers(pending, pendingLen);
+      pending = [];
+      pendingLen = 0;
+      post({ type: "chunk", base64: bytesToBase64(joined), loaded, total, title });
+    };
+
+    try {
+      while (true) {
+        if (signal.aborted) {
+          await reader.cancel().catch(() => {});
+          throw new DOMException("Cancelled", "AbortError");
+        }
+        const { done, value } = await readWithTimeout(reader, READ_STALL_MS);
+        if (done) break;
+        loaded += value.byteLength;
+        if (loaded > MAX_VIDEO_BYTES) {
+          await reader.cancel().catch(() => {});
+          throw new Error("Instagram video exceeded 80 MB limit.");
+        }
+        pending.push(value);
+        pendingLen += value.byteLength;
+        if (pendingLen >= STREAM_CHUNK_BYTES) flush();
+      }
+      flush();
+    } finally {
+      try { reader.releaseLock(); } catch { /* ignore */ }
+    }
+
+    post({ type: "done", mimeType: "video/mp4", filename, title, durationSec: null, startSec: 0, total: loaded });
+  } finally {
+    clearInterval(keepalive);
+  }
+}
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "waas-stream") return;
   if (!isAuthorizedSender(port.sender)) {
@@ -485,13 +579,16 @@ chrome.runtime.onConnect.addListener((port) => {
       if (ac) ac.abort();
       return;
     }
-    if (msg.action === "downloadYouTube") {
+    if (msg.action === "downloadYouTube" || msg.action === "downloadInstagram") {
       if (ac) ac.abort();
       ac = new AbortController();
-      streamYouTubeToPort(port, msg, ac.signal).catch((err) => {
+      const runner = msg.action === "downloadInstagram"
+        ? streamInstagramToPort(port, msg, ac.signal)
+        : streamYouTubeToPort(port, msg, ac.signal);
+      runner.catch((err) => {
         const isAbort = err && err.name === "AbortError";
         if (!isAbort) {
-          logToStorage("error", "bg:stream-error", { videoId: msg.videoId, error: String(err?.message || err) });
+          logToStorage("error", "bg:stream-error", { action: msg.action, error: String(err?.message || err) });
         }
         try {
           port.postMessage({

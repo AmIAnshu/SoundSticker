@@ -14,6 +14,7 @@ import android.os.PersistableBundle
 import android.provider.MediaStore
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import com.soundsticker.app.providers.InstagramProvider
 import com.soundsticker.app.providers.MediaTrimmer
 import com.soundsticker.app.providers.MyInstantsProvider
 import com.soundsticker.app.providers.StickerStorage
@@ -55,6 +56,7 @@ class StudioBridge(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val yt = YouTubeProvider()
+    private val ig = InstagramProvider()
     private val myInstants = MyInstantsProvider()
     private val mediaCacheDir = File(context.cacheDir, "media").apply { mkdirs() }
     private val shareCacheDir = File(context.cacheDir, "shares").apply { mkdirs() }
@@ -183,6 +185,57 @@ class StudioBridge(
                 put("title", title)
                 put("mimeType", stream.mimeType)
                 put("startSec", startSec)
+            }
+        }
+    }
+
+    // --- Instagram Reels & Video Posts ---
+
+    @JavascriptInterface
+    fun downloadInstagram(reqId: String, urlInput: String) {
+        cancelDownload()
+        runAsync(reqId) {
+            emitEvent("downloadStatus", JSONObject().put("message", "Fetching Instagram Reel…"))
+            val stream = ig.resolveStream(urlInput)
+            val title = stream.title.ifBlank { "Instagram Reel (${stream.shortcode})" }
+            val safeCode = stream.shortcode.replace(Regex("[^A-Za-z0-9_-]"), "").take(16).ifBlank { "reel" }
+            val uniqueName = "ig_${safeCode}_${UUID.randomUUID().toString().take(6)}.mp4"
+            val outFile = File(mediaCacheDir, uniqueName)
+            if (!SecurityValidators.isContainedInDirectory(mediaCacheDir, outFile)) {
+                throw SecurityException("Invalid cache file path")
+            }
+
+            emitEvent("downloadStatus", JSONObject().put("message", "Downloading “$title”…").put("title", title))
+            try {
+                ig.downloadVideoToFile(
+                    stream = stream,
+                    targetFile = outFile,
+                    onCallCreated = { call -> activeDownloadCall.set(call) },
+                    onProgress = { loaded, total ->
+                        emitEvent(
+                            "downloadProgress",
+                            JSONObject()
+                                .put("loaded", loaded)
+                                .put("total", total)
+                                .put("title", title)
+                        )
+                    }
+                )
+            } catch (e: Exception) {
+                outFile.delete()
+                throw e
+            } finally {
+                activeDownloadCall.set(null)
+            }
+
+            JSONObject().apply {
+                put("ok", true)
+                put("localUrl", "$ASSET_ORIGIN/cache/$uniqueName")
+                put("cacheFileName", uniqueName)
+                put("filename", sanitizeFileBase(title, "ig-$safeCode") + ".mp4")
+                put("title", title)
+                put("mimeType", stream.mimeType)
+                put("startSec", 0)
             }
         }
     }

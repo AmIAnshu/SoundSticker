@@ -21,6 +21,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.webkit.WebViewAssetLoader
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.soundsticker.app.providers.InstagramProvider
 import com.soundsticker.app.providers.StickerStorage
 import com.soundsticker.app.providers.YouTubeProvider
 import com.soundsticker.app.security.SecurityValidators
@@ -288,14 +289,25 @@ class MainActivity : AppCompatActivity() {
 
         if (type == "text/plain") {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
-            val parsed = YouTubeProvider.parseYouTubeUrl(sharedText) ?: return
-            dispatchShareEvent(
-                "sharedYouTubeUrl",
-                JSONObject()
-                    .put("url", parsed.canonicalUrl)
-                    .put("videoId", parsed.videoId)
-                    .put("startSec", parsed.startSec)
-            )
+            val parsedYt = YouTubeProvider.parseYouTubeUrl(sharedText)
+            if (parsedYt != null) {
+                dispatchShareEvent(
+                    "sharedYouTubeUrl",
+                    JSONObject()
+                        .put("url", parsedYt.canonicalUrl)
+                        .put("videoId", parsedYt.videoId)
+                        .put("startSec", parsedYt.startSec)
+                )
+                return
+            }
+            val parsedIg = InstagramProvider.parseInstagramUrl(sharedText)
+            if (parsedIg != null) {
+                dispatchShareEvent(
+                    "sharedInstagramUrl",
+                    JSONObject().put("url", parsedIg.canonicalUrl)
+                )
+                return
+            }
             return
         }
 
