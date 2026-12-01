@@ -81,7 +81,7 @@ class SqliteWaStore(context: Context) :
             "SELECT value FROM wa_kv WHERE namespace = ? AND name = ?",
             arrayOf(namespace, key),
         ).use { c ->
-            return if (c.moveToFirst()) c.getBlob(0) else null
+            return if (c.moveToFirst()) WaKeystoreCipher.decrypt(c.getBlob(0)) else null
         }
     }
 
@@ -90,7 +90,7 @@ class SqliteWaStore(context: Context) :
         val cv = ContentValues().apply {
             put("namespace", namespace)
             put("name", key)
-            put("value", value)
+            put("value", WaKeystoreCipher.encrypt(value))
         }
         writableDatabase.insertWithOnConflict("wa_kv", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -113,7 +113,7 @@ class SqliteWaStore(context: Context) :
     override fun values(namespace: String): List<ByteArray> {
         val out = mutableListOf<ByteArray>()
         readableDatabase.rawQuery("SELECT value FROM wa_kv WHERE namespace = ?", arrayOf(namespace)).use { c ->
-            while (c.moveToNext()) out.add(c.getBlob(0))
+            while (c.moveToNext()) out.add(WaKeystoreCipher.decrypt(c.getBlob(0)))
         }
         return out
     }
@@ -130,11 +130,11 @@ class SqliteWaStore(context: Context) :
         readableDatabase.rawQuery("SELECT * FROM wa_credentials WHERE id = 0", null).use { c ->
             if (!c.moveToFirst()) return@synchronized null
             DeviceCredentials(
-                noiseKey = KeyPair25519(c.getBlob(1), c.getBlob(2)),
-                identityKey = KeyPair25519(c.getBlob(3), c.getBlob(4)),
-                signedPreKey = SignedPreKey(c.getInt(5), KeyPair25519(c.getBlob(6), c.getBlob(7)), c.getBlob(8)),
+                noiseKey = KeyPair25519(WaKeystoreCipher.decrypt(c.getBlob(1)), c.getBlob(2)),
+                identityKey = KeyPair25519(WaKeystoreCipher.decrypt(c.getBlob(3)), c.getBlob(4)),
+                signedPreKey = SignedPreKey(c.getInt(5), KeyPair25519(WaKeystoreCipher.decrypt(c.getBlob(6)), c.getBlob(7)), c.getBlob(8)),
                 registrationId = c.getInt(9),
-                advSecretKey = c.getBlob(10),
+                advSecretKey = WaKeystoreCipher.decrypt(c.getBlob(10)),
                 deviceJid = c.getString(11),
                 accountSignedDeviceIdentity = c.getBlob(12),
                 pushName = c.getString(13),
@@ -146,16 +146,16 @@ class SqliteWaStore(context: Context) :
         synchronized(this) {
             val cv = ContentValues().apply {
                 put("id", 0)
-                put("noisePriv", credentials.noiseKey.privateKey)
+                put("noisePriv", WaKeystoreCipher.encrypt(credentials.noiseKey.privateKey))
                 put("noisePub", credentials.noiseKey.publicKey)
-                put("identityPriv", credentials.identityKey.privateKey)
+                put("identityPriv", WaKeystoreCipher.encrypt(credentials.identityKey.privateKey))
                 put("identityPub", credentials.identityKey.publicKey)
                 put("spkKeyId", credentials.signedPreKey.keyId)
-                put("spkPriv", credentials.signedPreKey.keyPair.privateKey)
+                put("spkPriv", WaKeystoreCipher.encrypt(credentials.signedPreKey.keyPair.privateKey))
                 put("spkPub", credentials.signedPreKey.keyPair.publicKey)
                 put("spkSig", credentials.signedPreKey.signature)
                 put("registrationId", credentials.registrationId)
-                put("advSecret", credentials.advSecretKey)
+                put("advSecret", WaKeystoreCipher.encrypt(credentials.advSecretKey))
                 put("deviceJid", credentials.deviceJid)
                 put("accountSignedDeviceIdentity", credentials.accountSignedDeviceIdentity)
                 put("pushName", credentials.pushName)

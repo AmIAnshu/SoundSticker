@@ -99,7 +99,7 @@
   }
 
   window.addEventListener("message", (ev) => {
-    if (ev.source !== window) return;
+    if (ev.source !== window || ev.origin !== "https://web.whatsapp.com") return;
     const d = ev.data;
     if (!d || typeof d !== "object") return;
 

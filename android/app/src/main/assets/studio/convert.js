@@ -761,7 +761,7 @@
     return page;
   }
   function buildOggOpus(packets, preSkip, totalSamples) {
-    const serial = (Math.random() * 0xffffffff) >>> 0;
+    const serial = crypto.getRandomValues(new Uint32Array(1))[0];
     const head = new Uint8Array(19);
     head.set(te.encode("OpusHead"), 0);
     head[8] = 1; head[9] = 1;

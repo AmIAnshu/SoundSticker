@@ -24,9 +24,13 @@ internal object ClientPayloadFactory {
     private val SW_REV_RE = Regex("""client_revision\\?":\s*(\d{8,11})""")
     private val WPP_VER_RE = Regex("""2\.3000\.(\d{8,11})""")
 
+    private const val MAX_VERSION_BODY_BYTES = 1024 * 1024L
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     /** Current WhatsApp web client version (auto-refreshed live from web.whatsapp.com/sw.js). */
@@ -59,7 +63,7 @@ internal object ClientPayloadFactory {
             .build()
         http.newCall(req).execute().use { res ->
             if (!res.isSuccessful) return@use null
-            val body = res.body?.string().orEmpty()
+            val body = res.peekBody(MAX_VERSION_BODY_BYTES).string()
             SW_REV_RE.find(body)?.groupValues?.getOrNull(1)?.toIntOrNull()
         }
     }.getOrNull()
@@ -72,7 +76,7 @@ internal object ClientPayloadFactory {
             .build()
         http.newCall(req).execute().use { res ->
             if (!res.isSuccessful) return@use null
-            val body = res.body?.string().orEmpty()
+            val body = res.peekBody(MAX_VERSION_BODY_BYTES).string()
             WPP_VER_RE.find(body)?.groupValues?.getOrNull(1)?.toIntOrNull()
         }
     }.getOrNull()

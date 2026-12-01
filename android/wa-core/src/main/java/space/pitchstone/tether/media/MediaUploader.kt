@@ -25,13 +25,19 @@ internal object MediaUploader {
     private const val ORIGIN = "https://web.whatsapp.com"
     private const val MAC_LEN = 10
     private val OCTET = "application/octet-stream".toMediaType()
+    private val WA_MEDIA_HOST_RE = Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)*\\.(whatsapp\\.net|whatsapp\\.com|fbcdn\\.net)$")
     private val rng = SecureRandom()
 
     private val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(45, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
+
+    fun isAllowedMediaHost(host: String): Boolean =
+        host.length <= 253 && WA_MEDIA_HOST_RE.matches(host.trim().lowercase())
 
     data class MediaConnInfo(
         val auth: String,
@@ -103,7 +109,9 @@ internal object MediaUploader {
         val mmsType = mmsTypeFor(kind)
 
         var lastErr: Exception? = null
-        for (host in conn.hosts.take(3)) {
+        val safeHosts = conn.hosts.filter { isAllowedMediaHost(it) }
+        require(safeHosts.isNotEmpty()) { "No trusted WhatsApp media upload hosts returned" }
+        for (host in safeHosts.take(3)) {
             val url = "https://$host/mms/$mmsType/$encToken?auth=$encAuth&token=$encToken"
             val req = Request.Builder()
                 .url(url)

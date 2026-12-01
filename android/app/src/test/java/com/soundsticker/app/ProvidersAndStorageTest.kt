@@ -191,15 +191,15 @@ class ProvidersAndStorageTest {
             JSONObject().put(
                 "formats",
                 JSONArray()
-                    .put(JSONObject().put("itag", 22).put("mimeType", "video/mp4").put("url", "https://example.com/22.mp4"))
-                    .put(JSONObject().put("itag", 18).put("mimeType", "video/mp4").put("url", "https://example.com/18.mp4"))
+                    .put(JSONObject().put("itag", 22).put("mimeType", "video/mp4").put("url", "https://rr1---sn.googlevideo.com/videoplayback?itag=22"))
+                    .put(JSONObject().put("itag", 18).put("mimeType", "video/mp4").put("url", "https://rr1---sn.googlevideo.com/videoplayback?itag=18"))
                     .put(JSONObject().put("itag", 99).put("mimeType", "video/webm")) // missing url
             )
         )
         val best = YouTubeProvider.selectBestMuxedFormat(player)
         assertNotNull(best)
         assertEquals(18, best!!.getInt("itag"))
-        assertEquals("https://example.com/18.mp4", best.getString("url"))
+        assertEquals("https://rr1---sn.googlevideo.com/videoplayback?itag=18", best.getString("url"))
     }
 
     // --- MyInstantsProvider ---

@@ -1,6 +1,7 @@
 package com.soundsticker.app
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
@@ -9,6 +10,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.provider.MediaStore
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -16,6 +18,7 @@ import com.soundsticker.app.providers.MediaTrimmer
 import com.soundsticker.app.providers.MyInstantsProvider
 import com.soundsticker.app.providers.StickerStorage
 import com.soundsticker.app.providers.YouTubeProvider
+import com.soundsticker.app.security.SecurityValidators
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -26,6 +29,7 @@ import space.pitchstone.tether.session.NativeWaEngine
 import java.io.File
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -55,6 +59,7 @@ class StudioBridge(
     private val mediaCacheDir = File(context.cacheDir, "media").apply { mkdirs() }
     private val shareCacheDir = File(context.cacheDir, "shares").apply { mkdirs() }
     private val activeDownloadCall = AtomicReference<Call?>(null)
+    private val lastPairRequestMs = AtomicLong(0L)
 
     fun mediaCacheDirectory(): File = mediaCacheDir
 
@@ -247,10 +252,20 @@ class StudioBridge(
     @JavascriptInterface
     fun shareStickerWebp(reqId: String, webpBase64: String, name: String) {
         runAsync(reqId) {
+            if (webpBase64.length > SecurityValidators.MAX_BASE64_STICKER_CHARS) {
+                throw IllegalArgumentException("Sticker payload exceeds size limit")
+            }
+            val bytes = Base64.getDecoder().decode(webpBase64)
+            if (!SecurityValidators.isValidWebpBytes(bytes, SecurityValidators.MAX_SHARE_WEBP_BYTES)) {
+                throw IllegalArgumentException("Invalid WebP sticker payload")
+            }
             val safeName = sanitizeFileBase(name, "soundsticker") + ".webp"
             shareCacheDir.mkdirs()
             val outFile = File(shareCacheDir, safeName)
-            outFile.writeBytes(Base64.getDecoder().decode(webpBase64))
+            if (!SecurityValidators.isContainedInDirectory(shareCacheDir, outFile)) {
+                throw SecurityException("Invalid output path")
+            }
+            outFile.writeBytes(bytes)
             mainHandler.post { onShareFileRequest(outFile, "image/webp", "Share Sticker") }
             JSONObject().put("ok", true)
         }
@@ -259,12 +274,15 @@ class StudioBridge(
     private fun prepareTrimmedClip(cacheFileName: String, startSec: Double, endSec: Double, title: String): File {
         val safeSourceName = File(cacheFileName).name
         val srcFile = File(mediaCacheDir, safeSourceName)
-        if (!srcFile.exists()) {
+        if (!SecurityValidators.isContainedInDirectory(mediaCacheDir, srcFile) || !srcFile.exists()) {
             throw IllegalArgumentException("Source video is no longer cached. Reload the clip first.")
         }
         val safeName = sanitizeFileBase(title, "soundsticker-clip") + "_" + UUID.randomUUID().toString().take(4) + ".mp4"
         shareCacheDir.mkdirs()
         val outFile = File(shareCacheDir, safeName)
+        if (!SecurityValidators.isContainedInDirectory(shareCacheDir, outFile)) {
+            throw SecurityException("Invalid share cache path")
+        }
         return try {
             MediaTrimmer.trimMp4(srcFile, outFile, startSec, endSec)
         } catch (_: Exception) {
@@ -341,11 +359,27 @@ class StudioBridge(
     @JavascriptInterface
     fun saveSticker(reqId: String, name: String, webpBase64: String, oggBase64: String, infoJson: String, packName: String, publisher: String) {
         runAsync(reqId) {
+            if (webpBase64.length > SecurityValidators.MAX_BASE64_STICKER_CHARS ||
+                oggBase64.length > SecurityValidators.MAX_BASE64_STICKER_CHARS
+            ) {
+                throw IllegalArgumentException("Sticker or audio payload exceeds 2 MB limit")
+            }
             val dec = Base64.getDecoder()
+            val webpBytes = dec.decode(webpBase64)
+            if (!SecurityValidators.isValidWebpBytes(webpBytes, SecurityValidators.MAX_SHARE_WEBP_BYTES)) {
+                throw IllegalArgumentException("Invalid WebP sticker image")
+            }
+            val oggBytes = if (oggBase64.isNotBlank()) {
+                val b = dec.decode(oggBase64)
+                if (!SecurityValidators.isValidOggBytes(b, SecurityValidators.MAX_AUDIO_BYTES)) {
+                    throw IllegalArgumentException("Invalid Ogg/Opus audio payload")
+                }
+                b
+            } else ByteArray(0)
             val saved = stickerStorage.save(
                 name = name,
-                webpBytes = dec.decode(webpBase64),
-                oggBytes = if (oggBase64.isNotBlank()) dec.decode(oggBase64) else ByteArray(0),
+                webpBytes = webpBytes,
+                oggBytes = oggBytes,
                 info = JSONObject(infoJson),
                 packName = packName.takeIf { it.isNotBlank() },
                 publisher = publisher.takeIf { it.isNotBlank() }
@@ -402,6 +436,12 @@ class StudioBridge(
     @JavascriptInterface
     fun requestWaPairingCode(reqId: String, phoneNumber: String) {
         runAsync(reqId) {
+            val now = System.currentTimeMillis()
+            val prev = lastPairRequestMs.get()
+            if (now - prev < 5_000L) {
+                throw IllegalStateException("Please wait a few seconds before requesting another pairing code.")
+            }
+            lastPairRequestMs.set(now)
             WaPairKeepAliveService.start(context, "")
             val code = try {
                 waEngine.requestPairingCode(phoneNumber)
@@ -431,7 +471,13 @@ class StudioBridge(
         mainHandler.post {
             try {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                cm?.setPrimaryClip(ClipData.newPlainText("WhatsApp Pairing Code", text))
+                val clip = ClipData.newPlainText("WhatsApp Pairing Code", text.take(32))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    clip.description.extras = PersistableBundle().apply {
+                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                    }
+                }
+                cm?.setPrimaryClip(clip)
             } catch (_: Exception) { /* ignore */ }
         }
     }
@@ -459,12 +505,29 @@ class StudioBridge(
         infoJson: String,
     ) {
         runAsync(reqId) {
+            if (!SecurityValidators.isValidWhatsAppTarget(target)) {
+                throw IllegalArgumentException("Invalid WhatsApp recipient. Use Self Chat or a phone number with country code.")
+            }
+            if (webpBase64.length > SecurityValidators.MAX_BASE64_STICKER_CHARS ||
+                oggBase64.length > SecurityValidators.MAX_BASE64_STICKER_CHARS
+            ) {
+                throw IllegalArgumentException("Sticker or audio exceeds WhatsApp 1 MB limit")
+            }
             val dec = Base64.getDecoder()
             val webpBytes = dec.decode(webpBase64)
-            val oggBytes = if (oggBase64.isNotBlank()) dec.decode(oggBase64) else null
+            if (!SecurityValidators.isValidWebpBytes(webpBytes, SecurityValidators.MAX_STICKER_BYTES)) {
+                throw IllegalArgumentException("Sticker must be a valid WebP under 1 MB")
+            }
+            val oggBytes = if (oggBase64.isNotBlank()) {
+                val b = dec.decode(oggBase64)
+                if (!SecurityValidators.isValidOggBytes(b, SecurityValidators.MAX_AUDIO_BYTES)) {
+                    throw IllegalArgumentException("Audio must be a valid Ogg/Opus track under 1 MB")
+                }
+                b
+            } else null
             val info = runCatching { JSONObject(infoJson) }.getOrDefault(JSONObject())
-            val seconds = maxOf(1, info.optInt("segundosAudio", info.optInt("duracion", 3)))
-            val side = info.optInt("lado", 512).takeIf { it > 0 } ?: 512
+            val seconds = maxOf(1, minOf(15, info.optInt("segundosAudio", info.optInt("duracion", 3))))
+            val side = info.optInt("lado", 512).takeIf { it in 64..512 } ?: 512
             val isAnim = info.optBoolean("isAnimated", true)
             val msgId = waEngine.sendAudioSticker(
                 target = target.ifBlank { "self" },
@@ -486,16 +549,24 @@ class StudioBridge(
     @JavascriptInterface
     fun sendSavedNativeAudioSticker(reqId: String, stickerId: String, target: String) {
         runAsync(reqId) {
+            if (!SecurityValidators.isValidWhatsAppTarget(target)) {
+                throw IllegalArgumentException("Invalid WhatsApp recipient. Use Self Chat or a phone number with country code.")
+            }
             val files = stickerStorage.getStickerFiles(stickerId)
                 ?: throw IllegalArgumentException("Saved sticker not found")
+            val webpBytes = files.first.readBytes()
+            if (!SecurityValidators.isValidWebpBytes(webpBytes, SecurityValidators.MAX_STICKER_BYTES)) {
+                throw IllegalArgumentException("Saved sticker file is invalid or exceeds 1 MB")
+            }
+            val oggBytes = files.second?.readBytes()?.takeIf { SecurityValidators.isValidOggBytes(it, SecurityValidators.MAX_AUDIO_BYTES) }
             val item = stickerStorage.list().firstOrNull { it.id == stickerId }
             val info = item?.info ?: JSONObject()
-            val seconds = maxOf(1, info.optInt("segundosAudio", info.optInt("duracion", 3)))
-            val side = info.optInt("lado", 512).takeIf { it > 0 } ?: 512
+            val seconds = maxOf(1, minOf(15, info.optInt("segundosAudio", info.optInt("duracion", 3))))
+            val side = info.optInt("lado", 512).takeIf { it in 64..512 } ?: 512
             val msgId = waEngine.sendAudioSticker(
                 target = target.ifBlank { "self" },
-                webpBytes = files.first.readBytes(),
-                oggBytes = files.second?.readBytes(),
+                webpBytes = webpBytes,
+                oggBytes = oggBytes,
                 audioSeconds = seconds,
                 width = side,
                 height = side,

@@ -218,7 +218,7 @@ internal class WAClient(
     }
 
     private suspend fun route(node: Node) {
-        Log.d(TAG, "recv <${node.tag}> ${node.attrs}")
+        Log.d(TAG, "recv <${node.tag}>")
         // Any stanza can be the one that reveals a LID's phone number, so harvest before routing.
         runCatching { lids.record(node) }
         when (node.tag) {
@@ -228,7 +228,7 @@ internal class WAClient(
                 // addressed by LID rather than phone number, so without this our own fan-out
                 // messages read as arriving from a stranger.
                 ownLid = node.jidAttr("lid")?.user ?: node.attr("lid")?.substringBefore('@')?.substringBefore(':')
-                Log.i(TAG, "success — logged in (lid=$ownLid)")
+                Log.i(TAG, "success — logged in (lid=${WaLog.maskId(ownLid)})")
                 // Our own LID/number pairing is never spelled out by a `*_pn` attribute — our own
                 // stanzas carry `sender_pn=null` — so seed it from what login already told us.
                 // Without it our primary device keeps two Signal sessions (one per addressing)
@@ -262,7 +262,7 @@ internal class WAClient(
             else -> {
                 // No listener implements onNode, so without this line these vanish entirely —
                 // <ib> (offline flush), <presence>, <chatstate> and anything new the server adds.
-                Log.i(TAG, "unhandled <${node.tag}> ${node.attrs} children=${node.children().map { it.tag }}")
+                Log.i(TAG, "unhandled <${node.tag}> children=${node.children().map { it.tag }}")
                 listener.onNode(node)
             }
         }
@@ -339,13 +339,12 @@ internal class WAClient(
         val encTypes = node.childrenWithTag("enc").map { it.attr("type") ?: "?" }
         val msgId = node.attr("id")
         if (msgId == null) {
-            Log.w(TAG, "msg without id from=${node.attrs["from"]} enc=$encTypes — cannot ack or dedupe")
+            Log.w(TAG, "msg without id enc=$encTypes — cannot ack or dedupe")
             return
         }
         Log.i(
             TAG,
-            "msg id=$msgId from=${node.attrs["from"]} participant=${node.attrs["participant"]} " +
-                "sender_pn=${node.attrs["sender_pn"]} participant_pn=${node.attrs["participant_pn"]} " +
+            "msg id=$msgId from=${WaLog.maskId(node.attrs["from"]?.toString())} " +
                 "type=${node.attr("type")} category=${node.attr("category")} " +
                 "offline=${node.attr("offline")} enc=$encTypes",
         )
@@ -610,7 +609,7 @@ internal class WAClient(
                         ),
                     )
                 )
-                Log.i(TAG, "sent remove-companion-device for $jid")
+                Log.i(TAG, "sent remove-companion-device for ${WaLog.maskId(jid)}")
             }.onFailure { Log.w(TAG, "unlink request failed (closing anyway): ${it.message}") }
         }
         closing = true
@@ -711,7 +710,7 @@ internal class WAClient(
             rawCode = hello.rawCode,
             pairingRef = refBytes,
         )
-        Log.i(TAG, "pairPhone code generated for +$cleanPhone")
+        Log.i(TAG, "pairPhone code generated for ${WaLog.maskId(cleanPhone)}")
         return hello.formattedCode
     }
 
@@ -1005,7 +1004,7 @@ internal class WAClient(
         } finally {
             ackWaiters.remove(msgId)
         }
-        Log.i(TAG, "Audio sticker sent id=$msgId to=$targetJid devices=${toNodes.size} hasAudio=${uploadedAudio != null}")
+        Log.i(TAG, "Audio sticker sent id=$msgId to=${WaLog.maskId(targetJid.toString())} devices=${toNodes.size} hasAudio=${uploadedAudio != null}")
         return msgId
     }
 
@@ -1029,7 +1028,7 @@ internal class WAClient(
         val jid = pairSuccess.child("device")?.jidAttr("jid")?.toString().orEmpty()
         val businessName = pairSuccess.child("biz")?.attr("name")
 
-        Log.i(TAG, "pair-success jid=$jid")
+        Log.i(TAG, "pair-success jid=${WaLog.maskId(jid)}")
         try {
             handlePair(deviceIdentityBytes, reqId, jid, businessName)
             Log.i(TAG, "paired & signed; awaiting reconnect for login")

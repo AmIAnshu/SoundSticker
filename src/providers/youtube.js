@@ -28,6 +28,23 @@ const YT_HOSTS = new Set([
 ]);
 
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const GOOGLEVIDEO_HOST_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.googlevideo\.com$/;
+
+/**
+ * Strictly validate a direct YouTube media stream URL against SSRF (must be https://*.googlevideo.com).
+ */
+export function isAllowedVideoStreamUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string" || rawUrl.length > 4096) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port && parsed.port !== "443") return false;
+    return GOOGLEVIDEO_HOST_RE.test(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 
 async function fetchWithTimeout(fetchImpl, url, opts = {}, timeoutMs = 15000) {
   const ac = new AbortController();
@@ -59,7 +76,7 @@ export function parseTimeParam(raw) {
  * Returns { videoId, startSec, canonicalUrl } or null if input is not a YouTube URL.
  */
 export function parseYouTubeUrl(input) {
-  if (!input || typeof input !== "string") return null;
+  if (!input || typeof input !== "string" || input.length > 2048) return null;
   const trimmed = input.trim();
   if (!trimmed) return null;
 
@@ -173,8 +190,8 @@ export function parseYouTubeSearchPage(json) {
   const seen = new Set();
   let continuationToken = null;
 
-  function walk(node) {
-    if (!node || typeof node !== "object") return;
+  function walk(node, depth = 0) {
+    if (!node || typeof node !== "object" || depth > 40) return;
 
     if (node.videoRenderer && typeof node.videoRenderer === "object") {
       const vr = node.videoRenderer;
@@ -261,12 +278,12 @@ export function parseYouTubeSearchPage(json) {
     }
 
     if (Array.isArray(node)) {
-      for (const item of node) walk(item);
+      for (const item of node) walk(item, depth + 1);
       return;
     }
 
     for (const val of Object.values(node)) {
-      if (val && typeof val === "object") walk(val);
+      if (val && typeof val === "object") walk(val, depth + 1);
     }
   }
 
@@ -500,7 +517,7 @@ export function selectBestMuxedFormat(playerJson) {
   const formats = playerJson?.streamingData?.formats;
   if (!Array.isArray(formats) || formats.length === 0) return null;
 
-  const direct = formats.filter((f) => typeof f.url === "string" && f.url.startsWith("https://"));
+  const direct = formats.filter((f) => typeof f.url === "string" && isAllowedVideoStreamUrl(f.url));
   if (direct.length === 0) return null;
 
   const itag18 = direct.find((f) => f.itag === 18);

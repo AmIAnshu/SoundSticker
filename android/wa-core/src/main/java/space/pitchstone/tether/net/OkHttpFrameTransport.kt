@@ -27,7 +27,7 @@ internal class OkHttpFrameTransport(
     private val client: OkHttpClient = defaultClient(),
 ) : FrameTransport {
 
-    private val frames = Channel<ByteArray>(Channel.UNLIMITED)
+    private val frames = Channel<ByteArray>(capacity = 256)
     private val opened = CompletableDeferred<Unit>()
     private val headerSent = AtomicBoolean(false)
     private var webSocket: WebSocket? = null
@@ -112,6 +112,11 @@ internal class OkHttpFrameTransport(
                     val length = ((msg[0].toInt() and 0xFF) shl 16) or
                         ((msg[1].toInt() and 0xFF) shl 8) or
                         (msg[2].toInt() and 0xFF)
+                    if (length > MAX_FRAME_BYTES) {
+                        frames.close(IllegalStateException("Oversized transport frame ($length bytes)"))
+                        webSocket?.close(1009, "Frame too large")
+                        return
+                    }
                     val rest = msg.copyOfRange(FRAME_LENGTH_SIZE, msg.size)
                     if (rest.size >= length) {
                         frames.trySend(rest.copyOfRange(0, length))
@@ -148,6 +153,7 @@ internal class OkHttpFrameTransport(
         const val DEFAULT_URL = "wss://web.whatsapp.com/ws/chat"
         const val DEFAULT_ORIGIN = "https://web.whatsapp.com"
         private const val FRAME_LENGTH_SIZE = 3
+        private const val MAX_FRAME_BYTES = 4 * 1024 * 1024 // 4 MB frame memory cap
         private val EMPTY = ByteArray(0)
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()

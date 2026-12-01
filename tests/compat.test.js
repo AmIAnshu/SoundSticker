@@ -28,6 +28,7 @@ function loadConvertInternals() {
     Object,
     JSON,
     BigInt,
+    crypto: globalThis.crypto,
     performance: { now: () => 0 },
   };
   vm.runInNewContext(code, sandbox);

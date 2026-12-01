@@ -19,17 +19,18 @@ function decodeHtmlEntities(str) {
  */
 export function parseMyInstantsHtml(html, limit = 24) {
   if (!html || typeof html !== "string") return [];
+  const bounded = html.length > 512 * 1024 ? html.slice(0, 512 * 1024) : html;
 
   const results = [];
   const seen = new Set();
 
-  // Match instant cards: button with onclick="play('/media/sounds/...mp3', ...)" and link/title
-  const cardRe = /play\(\s*'(\/media\/sounds\/[^']+\.mp3)'[\s\S]*?<a[^>]+href="(\/en\/instant\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  // Bounded window (0..600 chars) prevents quadratic ReDoS backtracking on crafted HTML
+  const cardRe = /play\(\s*'(\/media\/sounds\/[^'\r\n]{1,200}\.mp3)'[\s\S]{0,600}?<a[^>]{0,300}href="(\/en\/instant\/[^"\r\n]{1,200})"[^>]{0,200}>([\s\S]{0,200}?)<\/a>/gi;
   let match;
-  while ((match = cardRe.exec(html)) !== null && results.length < limit) {
+  while ((match = cardRe.exec(bounded)) !== null && results.length < limit) {
     const soundPath = match[1];
     const pagePath = match[2];
-    const rawTitle = match[3].replace(/<[^>]+>/g, "");
+    const rawTitle = match[3].replace(/<[^>]{0,200}>/g, "");
     const title = decodeHtmlEntities(rawTitle) || "Meme Sound";
 
     if (!soundPath.startsWith("/media/sounds/") || soundPath.includes("..")) continue;
@@ -48,8 +49,8 @@ export function parseMyInstantsHtml(html, limit = 24) {
 
   // Fallback pattern if page layout varies (extract play() + aria-label/title on same button)
   if (results.length === 0) {
-    const btnRe = /onclick="play\(\s*'(\/media\/sounds\/[^']+\.mp3)'[^"]*"[^>]*title="([^"]+)"/gi;
-    while ((match = btnRe.exec(html)) !== null && results.length < limit) {
+    const btnRe = /onclick="play\(\s*'(\/media\/sounds\/[^'\r\n]{1,200}\.mp3)'[^"]{0,200}"[^>]{0,200}title="([^"]{1,200})"/gi;
+    while ((match = btnRe.exec(bounded)) !== null && results.length < limit) {
       const soundPath = match[1];
       const title = decodeHtmlEntities(match[2].replace(/^Play\s+/i, "").replace(/\s+sound$/i, "")) || "Meme Sound";
       if (!soundPath.startsWith("/media/sounds/") || soundPath.includes("..")) continue;
@@ -100,10 +101,16 @@ export async function searchMyInstants(query, { fetchImpl = fetch, limit = 24 } 
  * Validate that an audio URL is a safe MyInstants sound URL before fetching.
  */
 export function isAllowedMyInstantsAudioUrl(url) {
+  if (!url || typeof url !== "string" || url.length > 512) return false;
+  const lower = url.toLowerCase();
+  if (lower.includes("%2e") || lower.includes("\\")) return false;
   try {
     const parsed = new URL(url);
     return (
       parsed.origin === BASE_ORIGIN &&
+      !parsed.username &&
+      !parsed.password &&
+      (!parsed.port || parsed.port === "443") &&
       parsed.pathname.startsWith("/media/sounds/") &&
       !parsed.pathname.includes("..") &&
       /\.(mp3|ogg|wav|m4a)$/i.test(parsed.pathname)

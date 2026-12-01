@@ -10,9 +10,10 @@ import {
   resolveYouTubeVideo,
   resolveYouTubeStream,
   parseYouTubeUrl,
+  isAllowedVideoStreamUrl,
 } from "./src/providers/youtube.js";
 import { searchMyInstants, isAllowedMyInstantsAudioUrl } from "./src/providers/myinstants.js";
-import { DEFAULT_HELPER_URL, checkHelperHealth, fetchClipFromHelper } from "./src/providers/helper.js";
+import { DEFAULT_HELPER_URL, normalizeHelperUrl, checkHelperHealth, fetchClipFromHelper } from "./src/providers/helper.js";
 
 const WA_URL = "https://web.whatsapp.com/";
 const SETTINGS_KEY = "waas_settings_v1";
@@ -22,9 +23,20 @@ const DEFAULT_SETTINGS = {
 };
 
 const MAX_VIDEO_BYTES = 80 * 1024 * 1024; // 80 MB safety cap (~20-25 min at 360p)
+const MAX_THUMB_BYTES = 2 * 1024 * 1024;  // 2 MB thumbnail cap
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB meme sound cap
 const STREAM_CHUNK_BYTES = 512 * 1024;    // 512 KB chunks for smooth progress & low memory
 const READ_STALL_MS = 45000;              // 45s per-chunk read timeout
 const KEEPALIVE_MS = 15000;               // 15s port ping keeps MV3 SW awake on slow links
+
+function isAuthorizedSender(sender) {
+  if (!sender || sender.id !== chrome.runtime.id) return false;
+  const tabUrl = sender.tab?.url || "";
+  const senderUrl = sender.url || "";
+  if (tabUrl.startsWith(WA_URL)) return true;
+  if (senderUrl.startsWith(`chrome-extension://${chrome.runtime.id}/`)) return true;
+  return false;
+}
 
 const memPendingOpen = new Set();
 let rulesReadyPromise = null;
@@ -191,7 +203,10 @@ async function getSettings() {
 
 async function saveSettings(patch) {
   const current = await getSettings();
-  const next = { ...current, ...(patch || {}) };
+  const next = { helperUrl: current.helperUrl };
+  if (patch && typeof patch === "object" && Object.prototype.hasOwnProperty.call(patch, "helperUrl")) {
+    next.helperUrl = normalizeHelperUrl(patch.helperUrl);
+  }
   await chrome.storage.local.set({ [SETTINGS_KEY]: next });
   return next;
 }
@@ -226,10 +241,23 @@ chrome.action.onClicked.addListener(async (tab) => {
   }
 });
 
+function isAllowedThumbUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return (
+      parsed.protocol === "https:" &&
+      !parsed.username &&
+      !parsed.password &&
+      /(^|\.)(ytimg\.com|ggpht\.com|googleusercontent\.com|youtube\.com)$/i.test(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function fetchThumbAsDataUrl(rawUrl) {
   const url = String(rawUrl || "").startsWith("//") ? "https:" + rawUrl : String(rawUrl || "");
-  const parsed = new URL(url);
-  if (parsed.protocol !== "https:" || !/(^|\.)(ytimg\.com|ggpht\.com|googleusercontent\.com|youtube\.com)$/i.test(parsed.hostname)) {
+  if (!isAllowedThumbUrl(url)) {
     throw new Error("Unsupported thumbnail host");
   }
   const ac = new AbortController();
@@ -237,8 +265,17 @@ async function fetchThumbAsDataUrl(rawUrl) {
   try {
     const res = await fetch(url, { credentials: "omit", signal: ac.signal });
     if (!res.ok) throw new Error(`Thumbnail HTTP ${res.status}`);
+    if (res.url && !isAllowedThumbUrl(res.url)) {
+      throw new Error("Blocked thumbnail redirect to untrusted host");
+    }
+    const mime = (res.headers.get("content-type") || "image/jpeg").split(";")[0].trim().toLowerCase();
+    if (!mime.startsWith("image/") || mime.includes("svg")) {
+      throw new Error("Unsupported thumbnail media type");
+    }
     const bytes = new Uint8Array(await res.arrayBuffer());
-    const mime = (res.headers.get("content-type") || "image/jpeg").split(";")[0];
+    if (bytes.byteLength > MAX_THUMB_BYTES) {
+      throw new Error("Thumbnail exceeds 2 MB limit");
+    }
     return `data:${mime};base64,${bytesToBase64(bytes)}`;
   } finally {
     clearTimeout(timer);
@@ -343,6 +380,10 @@ async function streamYouTubeToPort(port, msg, signal) {
       );
     }
 
+    if (!isAllowedVideoStreamUrl(streamInfo.url)) {
+      throw new Error("Blocked untrusted video stream host");
+    }
+
     post({ type: "status", message: `Downloading “${title}”…`, title, total: streamInfo.contentLength || 0 });
 
     const res = await fetch(streamInfo.url, {
@@ -353,6 +394,10 @@ async function streamYouTubeToPort(port, msg, signal) {
 
     if (!res.ok) {
       throw new Error(`Video download failed (HTTP ${res.status})`);
+    }
+    if (res.url && !isAllowedVideoStreamUrl(res.url)) {
+      await res.body?.cancel?.().catch(() => {});
+      throw new Error("Blocked video redirect to untrusted host");
     }
     if (!res.body) {
       throw new Error("Browser returned an empty download stream");
@@ -424,6 +469,10 @@ async function streamYouTubeToPort(port, msg, signal) {
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "waas-stream") return;
+  if (!isAuthorizedSender(port.sender)) {
+    try { port.disconnect(); } catch { /* ignore */ }
+    return;
+  }
   let ac = null;
 
   port.onDisconnect.addListener(() => {
@@ -534,7 +583,13 @@ async function handleRequest(msg, sender) {
         try {
           const res = await fetch(msg.url, { credentials: "omit", signal: ac.signal });
           if (!res.ok) throw new Error(`Failed to download sound (HTTP ${res.status})`);
+          if (res.url && !isAllowedMyInstantsAudioUrl(res.url)) {
+            throw new Error("Blocked audio redirect to untrusted host");
+          }
+          const contentLen = Number(res.headers.get("content-length") || 0);
+          if (contentLen > MAX_AUDIO_BYTES) throw new Error("Audio exceeds 10 MB safety limit");
           const bytes = new Uint8Array(await res.arrayBuffer());
+          if (bytes.byteLength > MAX_AUDIO_BYTES) throw new Error("Audio exceeds 10 MB safety limit");
           const mimeType = (res.headers.get("content-type") || "audio/mpeg").split(";")[0];
           const filename = sanitizeFilename(msg.title, "meme-sound", ".mp3");
           return { ok: true, base64: bytesToBase64(bytes), mimeType, filename };
@@ -552,6 +607,10 @@ async function handleRequest(msg, sender) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== "object" || !msg.waas) return;
+  if (!isAuthorizedSender(sender)) {
+    sendResponse({ ok: false, error: "Unauthorized sender" });
+    return false;
+  }
   handleRequest(msg, sender)
     .then((res) => sendResponse(res))
     .catch((err) => {

@@ -40,7 +40,7 @@ internal class LidDirectory(private val kv: KeyValueStore) {
         if (lid.isEmpty() || phone.isEmpty()) return
         if (kv.get(KeyValueStore.NS_LID_PN, lid)?.toString(Charsets.UTF_8) == phone) return
         kv.put(KeyValueStore.NS_LID_PN, lid, phone.toByteArray(Charsets.UTF_8))
-        Log.i(TAG, "lid $lid -> $phone (via $source)")
+        Log.i(TAG, "lid ${WaLog.maskId(lid)} -> ${WaLog.maskId(phone)} (via $source)")
     }
 
     /** The phone number for [jid], or null if we've never been told it. */

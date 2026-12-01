@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.5.0"><strong>📱 Download Android App (APK)</strong></a>
+  <a href="https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.6.0"><strong>📱 Download Android App (Signed Release APK)</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.5.0"><strong>💻 Download Browser Extension (ZIP)</strong></a>
+  <a href="https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.6.0"><strong>💻 Download Browser Extension (ZIP)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/AmIAnshu/SoundSticker/releases"><strong>All Releases</strong></a>
 </p>
@@ -22,9 +22,9 @@
 
 | Platform | Download | How It Sends Audio Stickers |
 | --- | --- | --- |
-| **Android App (Recommended for Mobile)** | [`SoundSticker-v1.5.0-android.apk`](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.5.0) *(Android Release)* | Pure-Kotlin WhatsApp Multi-Device engine (`:wa-core`, zero WebView). Link once with an 8-digit code on the **same phone** and send real tap-to-play `🔊` Audio Stickers at **30 fps**. |
-| **Desktop Browser Extension** | [`SoundSticker-v1.5.0-extension.zip`](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.5.0) *(Extension Release)* | Runs inside [web.whatsapp.com](https://web.whatsapp.com/) on Chrome 111+, Brave, Edge, Opera, Vivaldi, and Arc. |
-| **Android Browser Extension** | [`SoundSticker-v1.5.0-extension.zip`](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.5.0) *(Extension Release)* | Optional alternative via **Mises Browser** or **Kiwi Browser** on Android. |
+| **Android App (Recommended for Mobile)** | [`SoundSticker-v1.6.0-android.apk`](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.6.0) *(Android Release)* | Pure-Kotlin WhatsApp Multi-Device engine (`:wa-core`, zero WebView). Link once with an 8-digit code on the **same phone** and send real tap-to-play `🔊` Audio Stickers at **30 fps**. Signed RSA-4096 Release APK with AndroidKeyStore encryption. |
+| **Desktop Browser Extension** | [`SoundSticker-v1.6.0-extension.zip`](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.6.0) *(Extension Release)* | Runs inside [web.whatsapp.com](https://web.whatsapp.com/) on Chrome 111+, Brave, Edge, Opera, Vivaldi, and Arc. |
+| **Android Browser Extension** | [`SoundSticker-v1.6.0-extension.zip`](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.6.0) *(Extension Release)* | Optional alternative via **Mises Browser** or **Kiwi Browser** on Android. |
 
 ---
 
@@ -49,11 +49,11 @@ Requires **Android 8.0+ (API 26+)**.
 
 ### 1. Install the APK
 
-1. Open the [Android Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.5.0) on your phone and download **`SoundSticker-v1.5.0-android.apk`**.
+1. Open the [Android Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.6.0) on your phone and download **`SoundSticker-v1.6.0-android.apk`**.
 2. Tap the downloaded APK to install *(allow **Install unknown apps** for your browser/files app if prompted)*.
 3. *(Optional, via PC + USB)*:
    ```bash
-   adb install -r SoundSticker-v1.5.0-android.apk
+   adb install -r SoundSticker-v1.6.0-android.apk
    ```
 
 ### 2. Link WhatsApp Once (Same Phone — No Second Device Needed)
@@ -88,7 +88,7 @@ Works on **Chrome 111+**, **Brave**, **Edge**, **Opera**, **Vivaldi**, and **Arc
 
 ### Option A: From Releases ZIP (Recommended)
 
-1. Download **`SoundSticker-v1.5.0-extension.zip`** from the [Extension Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.5.0) and extract the folder.
+1. Download **`SoundSticker-v1.6.0-extension.zip`** from the [Extension Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.6.0) and extract the folder.
 2. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).
 3. Turn on **Developer mode** (top right) and click **Load unpacked**.
 4. Select the extracted **SoundSticker** folder.
@@ -119,8 +119,8 @@ npm run helper
 If you prefer using WhatsApp Web inside a mobile browser instead of the native Android APK:
 
 1. Install **Mises Browser** (Play Store) on your Android phone.
-2. Download **`SoundSticker-v1.5.0-extension.zip`** from the [Extension Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.5.0).
-3. In Mises Browser, open **Extensions** → toggle **Developer mode** ON → tap **`+ (from .zip/.crx/.user.js)`** → select `SoundSticker-v1.5.0-extension.zip`.
+2. Download **`SoundSticker-v1.6.0-extension.zip`** from the [Extension Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.6.0).
+3. In Mises Browser, open **Extensions** → toggle **Developer mode** ON → tap **`+ (from .zip/.crx/.user.js)`** → select `SoundSticker-v1.6.0-extension.zip`.
 4. Open [web.whatsapp.com](https://web.whatsapp.com/) with **Desktop site** enabled, link WhatsApp once, and tap the floating **`🔊 Sticker`** button.
 
 ---
@@ -134,7 +134,7 @@ SoundSticker/
 ├── src/                   # Extension engine (convert.js, wa.js, ui.js, main.js, bridge.js)
 ├── icons/                 # Extension icons
 ├── helper/                # Optional local yt-dlp helper server (Desktop)
-├── tests/                 # Extension Node.js test suite (26 tests)
+├── tests/                 # Extension & live breach test suite (33 tests)
 └── android/               # Native Android App (Kotlin + WebView Studio + :wa-core)
     ├── app/               # Android UI, YouTube/MyInstants/Device providers, 30fps encoder, trimmer
     └── wa-core/           # Pure-Kotlin WhatsApp Multi-Device + Signal E2E + Audio Sticker protocol
@@ -160,6 +160,16 @@ cd android
 ```
 
 The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+---
+
+## 🔒 Security & Privacy Hardening (v1.6.0)
+
+- **Hardened Release APK**: R8-shrunk, non-debuggable (`debuggable=false`), signed with a dedicated **RSA-4096** certificate (APK Signature Scheme v2 + v3), zero dangerous runtime permissions (`INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE` only).
+- **Hardware-Backed Key Encryption**: WhatsApp Signal/Noise private keys and session state in `soundsticker_wa.db` are encrypted at rest with **AndroidKeyStore AES-256-GCM** (`allowBackup=false`, cloud backup & device transfer excluded).
+- **Origin-Locked WebView & Strict CSP**: Privileged WebView bridge (`AndroidStudio`) blocks all external navigation and non-allowlisted origins with HTTP `403`, enforces strict Content Security Policy, disables file/content/geo access, and enables Android Safe Browsing.
+- **SSRF, ReDoS, Path Traversal & CORS Protections**: Strict HTTPS allowlists (`*.googlevideo.com`, `www.myinstants.com`, `*.whatsapp.net`/`*.fbcdn.net`) with per-hop redirect validation, WebP/Ogg magic-byte validation, bounded regex/JSON depth guards, PII-redacted logs, `EXTRA_IS_SENSITIVE` clipboard handling, and origin-locked CORS + rate limits on the optional local helper server.
+- **58 Automated Security & Functional Tests**: `npm test` (33 tests including live HTTP breach tests) + `./gradlew testDebugUnitTest` (25 tests across `:app` and `:wa-core`).
 
 ---
 

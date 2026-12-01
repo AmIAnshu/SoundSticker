@@ -124,7 +124,7 @@ internal class MessageDecryptor(
                     // separates "this bootstraps a new session" from "this should ride an existing
                     // ratchet" — and a pkmsg arriving with no session is what forces a pre-key
                     // lookup that can fail.
-                    Log.i(TAG, "msg id=$id $type session=${address.name}.${address.deviceId} exists=${store.containsSession(address)}")
+                    Log.i(TAG, "msg id=$id $type session=${WaLog.maskId(address.name)}.${address.deviceId} exists=${store.containsSession(address)}")
                 }
                 val plaintext = when (type) {
                     "pkmsg" -> unpad(
@@ -252,16 +252,16 @@ internal class MessageDecryptor(
     private fun processProtocolParts(chat: Jid, sender: Jid, message: Message) {
         val skdm = message.senderKeyDistributionMessage ?: return
         if (chat.server != Jid.GROUP_SERVER) {
-            Log.w(TAG, "sender key distribution in non-group chat from ${sender.user}, ignoring")
+            Log.w(TAG, "sender key distribution in non-group chat from ${WaLog.maskId(sender.user)}, ignoring")
             return
         }
         val axolotl = skdm.axolotlSenderKeyDistributionMessage?.toByteArray() ?: return
         if (skdm.groupId != null && skdm.groupId != chat.toString()) {
-            Log.w(TAG, "SKDM groupId=${skdm.groupId} != chat=$chat; keying on chat")
+            Log.w(TAG, "SKDM groupId mismatch; keying on chat")
         }
         runCatching { processSenderKeyDistribution(chat, sender, axolotl) }
-            .onSuccess { Log.i(TAG, "installed sender key for ${sender.user} in $chat") }
-            .onFailure { Log.w(TAG, "sender key install failed for ${sender.user} in $chat", it) }
+            .onSuccess { Log.i(TAG, "installed sender key for ${WaLog.maskId(sender.user)}") }
+            .onFailure { Log.w(TAG, "sender key install failed for ${WaLog.maskId(sender.user)}", it) }
     }
 
     /** Process a sender-key distribution message so future group `skmsg`s from [sender] decrypt. */

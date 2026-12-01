@@ -1,5 +1,6 @@
 package com.soundsticker.app.providers
 
+import com.soundsticker.app.security.SecurityValidators
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -37,6 +38,7 @@ class StickerStorage(private val rootDir: File) {
         const val PACK_ID = "soundsticker_animated_pack_1"
         const val DEFAULT_PACK_NAME = "SoundSticker Pack"
         const val DEFAULT_PUBLISHER = "SoundSticker"
+        const val MAX_SAVED_STICKERS = 100
     }
 
     @Synchronized
@@ -100,6 +102,12 @@ class StickerStorage(private val rootDir: File) {
         )
         val existing = list().toMutableList()
         existing.add(0, item)
+        // Enforce bounded storage quota so local storage cannot grow unbounded
+        while (existing.size > MAX_SAVED_STICKERS) {
+            val removed = existing.removeAt(existing.lastIndex)
+            File(stickersDir, removed.webpFile).delete()
+            if (removed.oggFile.isNotBlank()) File(stickersDir, removed.oggFile).delete()
+        }
         writeIndex(existing)
         updatePackMeta(packName, publisher, bumpVersion = true)
         return item
@@ -137,8 +145,9 @@ class StickerStorage(private val rootDir: File) {
     @Synchronized
     fun findWebpByFileName(fileName: String): File? {
         val safeName = File(fileName).name
-        if (!safeName.endsWith(".webp", true)) return null
+        if (!safeName.endsWith(".webp", true) || safeName.contains("..")) return null
         val f = File(stickersDir, safeName)
+        if (!SecurityValidators.isContainedInDirectory(stickersDir, f)) return null
         return if (f.exists() && f.length() > 0) f else null
     }
 

@@ -16,6 +16,9 @@ export function normalizeHelperUrl(raw) {
     throw new Error("Invalid helper URL");
   }
   const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+  if (parsed.username || parsed.password) {
+    throw new Error("Helper URL must not contain embedded credentials");
+  }
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal)) {
     throw new Error("Helper URL must be http://localhost, http://127.0.0.1, or https://");
   }

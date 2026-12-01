@@ -31,14 +31,16 @@ class MyInstantsProvider(
     companion object {
         const val BASE_ORIGIN = "https://www.myinstants.com"
         private const val MAX_AUDIO_BYTES = 10L * 1024L * 1024L
+        private const val MAX_HTML_CHARS = 512 * 1024
 
+        // Bounded window (0..600 chars) prevents quadratic ReDoS backtracking on crafted HTML
         private val CARD_RE = Regex(
-            """play\(\s*'(/media/sounds/[^']+\.mp3)'[\s\S]*?<a[^>]+href="(/en/instant/[^"]+)"[^>]*>([\s\S]*?)</a>""",
+            """play\(\s*'(/media/sounds/[^'\r\n]{1,200}\.mp3)'[\s\S]{0,600}?<a[^>]{0,300}href="(/en/instant/[^"\r\n]{1,200})"[^>]{0,200}>([\s\S]{0,200}?)</a>""",
             RegexOption.IGNORE_CASE
         )
 
         fun decodeEntities(raw: String): String = raw
-            .replace(Regex("<[^>]+>"), "")
+            .replace(Regex("<[^>]{0,200}>"), "")
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
             .replace("&#39;", "'")
@@ -49,23 +51,29 @@ class MyInstantsProvider(
             .trim()
 
         fun isAllowedAudioUrl(url: String?): Boolean {
-            if (url.isNullOrBlank()) return false
+            if (url.isNullOrBlank() || url.length > 512) return false
+            val lower = url.lowercase()
+            if (lower.contains("%2e") || lower.contains("\\")) return false
             return try {
                 val uri = URI(url)
-                uri.scheme == "https" &&
+                val path = uri.path ?: ""
+                uri.scheme.equals("https", ignoreCase = true) &&
                     uri.host?.lowercase() == "www.myinstants.com" &&
-                    (uri.path ?: "").startsWith("/media/sounds/") &&
-                    !(uri.path ?: "").contains("..") &&
-                    Regex("\\.(mp3|ogg|wav|m4a)$", RegexOption.IGNORE_CASE).containsMatchIn(uri.path ?: "")
+                    uri.userInfo == null &&
+                    (uri.port == -1 || uri.port == 443) &&
+                    path.startsWith("/media/sounds/") &&
+                    !path.contains("..") &&
+                    Regex("\\.(mp3|ogg|wav|m4a)$", RegexOption.IGNORE_CASE).containsMatchIn(path)
             } catch (_: Exception) {
                 false
             }
         }
 
         fun parseHtml(html: String, limit: Int = 24): List<MemeSoundItem> {
+            val bounded = if (html.length > MAX_HTML_CHARS) html.substring(0, MAX_HTML_CHARS) else html
             val out = mutableListOf<MemeSoundItem>()
             val seen = HashSet<String>()
-            for (m in CARD_RE.findAll(html)) {
+            for (m in CARD_RE.findAll(bounded)) {
                 if (out.size >= limit) break
                 val soundPath = m.groupValues[1]
                 val pagePath = m.groupValues[2]
@@ -117,29 +125,42 @@ class MyInstantsProvider(
         if (!isAllowedAudioUrl(audioUrl)) {
             throw SecurityException("Blocked audio URL: not a valid MyInstants sound URL")
         }
-        val req = Request.Builder()
-            .url(audioUrl)
-            .header("User-Agent", YouTubeProvider.CHROME_UA)
-            .get()
-            .build()
-        http.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw IOException("Sound download failed (HTTP ${res.code})")
-            val body = res.body ?: throw IOException("Empty audio response")
-            targetFile.parentFile?.mkdirs()
-            var total = 0L
-            body.byteStream().use { input ->
-                FileOutputStream(targetFile).use { out ->
-                    val buf = ByteArray(32 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n == -1) break
-                        total += n
-                        if (total > MAX_AUDIO_BYTES) throw IOException("Audio exceeds 10 MB safety cap")
-                        out.write(buf, 0, n)
+        var currentUrl = audioUrl
+        for (hop in 0..2) {
+            val req = Request.Builder()
+                .url(currentUrl)
+                .header("User-Agent", YouTubeProvider.CHROME_UA)
+                .get()
+                .build()
+            http.newCall(req).execute().use { res ->
+                if (res.code in 301..308) {
+                    val loc = res.header("Location") ?: throw IOException("Audio redirect missing Location")
+                    val resolved = URI(currentUrl).resolve(loc).toString()
+                    if (!isAllowedAudioUrl(resolved)) {
+                        throw SecurityException("Blocked audio redirect to untrusted host")
+                    }
+                    currentUrl = resolved
+                    return@use
+                }
+                if (!res.isSuccessful) throw IOException("Sound download failed (HTTP ${res.code})")
+                val body = res.body ?: throw IOException("Empty audio response")
+                targetFile.parentFile?.mkdirs()
+                var total = 0L
+                body.byteStream().use { input ->
+                    FileOutputStream(targetFile).use { out ->
+                        val buf = ByteArray(32 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n == -1) break
+                            total += n
+                            if (total > MAX_AUDIO_BYTES) throw IOException("Audio exceeds 10 MB safety cap")
+                            out.write(buf, 0, n)
+                        }
                     }
                 }
+                return total
             }
-            return total
         }
+        throw IOException("Too many redirects downloading sound")
     }
 }

@@ -23,6 +23,8 @@ import androidx.webkit.WebViewAssetLoader
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.soundsticker.app.providers.StickerStorage
 import com.soundsticker.app.providers.YouTubeProvider
+import com.soundsticker.app.security.SecurityValidators
+import java.io.ByteArrayInputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -196,12 +198,44 @@ class MainActivity : AppCompatActivity() {
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        @Suppress("DEPRECATION")
+        settings.databaseEnabled = false
+        settings.setGeolocationEnabled(false)
+        @Suppress("DEPRECATION")
+        settings.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        settings.allowUniversalAccessFromFileURLs = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            settings.safeBrowsingEnabled = true
+        }
 
         studioWebView.addJavascriptInterface(studioBridge, "AndroidStudio")
         studioWebView.webChromeClient = WebChromeClient()
         studioWebView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                // Strictly lock privileged WebView (which holds AndroidStudio JS bridge) to our local Studio entry only.
+                return !SecurityValidators.isAllowedWebViewNavigation(request.url?.toString())
+            }
+
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                return assetLoader.shouldInterceptRequest(request.url)
+                val reqUrl = request.url?.toString()
+                if (request.url?.host.equals(SecurityValidators.ASSET_HOST, ignoreCase = true)) {
+                    return assetLoader.shouldInterceptRequest(request.url)
+                }
+                if (SecurityValidators.isAllowedWebViewSubresource(reqUrl)) {
+                    return null // Permit read-only allowlisted YouTube thumbnails
+                }
+                // Block all other external origins from loading inside the privileged WebView
+                return WebResourceResponse(
+                    "text/plain",
+                    "utf-8",
+                    403,
+                    "Forbidden",
+                    mapOf("X-Content-Type-Options" to "nosniff"),
+                    ByteArrayInputStream(ByteArray(0))
+                )
             }
         }
 
@@ -292,25 +326,33 @@ class MainActivity : AppCompatActivity() {
                 if (idx >= 0) displayName = c.getString(idx) ?: displayName
             }
         }
-        val ext = displayName.substringAfterLast('.', "").lowercase().ifBlank {
-            when {
-                mime.contains("mp4") -> "mp4"
-                mime.contains("webm") -> "webm"
-                mime.contains("gif") -> "gif"
-                mime.contains("png") -> "png"
-                mime.contains("webp") -> "webp"
-                mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
-                mime.contains("mpeg") -> "mp3"
-                else -> "bin"
-            }
-        }
+        val ext = SecurityValidators.sanitizeMediaExtension(displayName, mime)
         val uniqueName = "local_${UUID.randomUUID().toString().take(8)}.$ext"
-        val outFile = File(studioBridge.mediaCacheDirectory(), uniqueName)
-        contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(outFile).use { out ->
-                input.copyTo(out, 64 * 1024)
-            }
-        } ?: throw IllegalStateException("Could not open selected file")
+        val cacheDir = studioBridge.mediaCacheDirectory()
+        val outFile = File(cacheDir, uniqueName)
+        if (!SecurityValidators.isContainedInDirectory(cacheDir, outFile)) {
+            throw SecurityException("Invalid cache file path")
+        }
+        try {
+            var copied = 0L
+            contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n == -1) break
+                        copied += n
+                        if (copied > SecurityValidators.MAX_LOCAL_MEDIA_BYTES) {
+                            throw IllegalArgumentException("Selected file exceeds 100 MB safety limit. Pick a shorter clip.")
+                        }
+                        out.write(buf, 0, n)
+                    }
+                }
+            } ?: throw IllegalStateException("Could not open selected file")
+        } catch (e: Exception) {
+            outFile.delete()
+            throw e
+        }
 
         return JSONObject().apply {
             put("ok", true)

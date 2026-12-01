@@ -10,5 +10,6 @@ local.properties
 *.aab
 *.jks
 *.keystore
+keystore.properties
 .DS_Store
 Thumbs.db

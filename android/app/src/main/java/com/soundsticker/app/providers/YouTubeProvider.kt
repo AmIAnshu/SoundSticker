@@ -1,5 +1,6 @@
 package com.soundsticker.app.providers
 
+import com.soundsticker.app.security.SecurityValidators
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -96,7 +97,8 @@ class YouTubeProvider(
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
-            .followRedirects(true)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
 
         fun parseTimeParam(raw: String?): Int {
@@ -111,7 +113,7 @@ class YouTubeProvider(
         }
 
         fun parseYouTubeUrl(input: String?): ParsedYouTubeUrl? {
-            if (input.isNullOrBlank()) return null
+            if (input.isNullOrBlank() || input.length > 2048) return null
             // Extract first URL-like token if user shared text like "Check this out (https://youtu.be/...)"
             val rawToken = Regex("(https?://\\S+|(?:www\\.|m\\.|music\\.)?(?:youtube\\.com|youtu\\.be)/\\S+)", RegexOption.IGNORE_CASE)
                 .find(input.trim())?.value ?: input.trim()
@@ -225,7 +227,8 @@ class YouTubeProvider(
                 return if (url.startsWith("//")) "https:$url" else url
             }
 
-            fun walk(node: Any?) {
+            fun walk(node: Any?, depth: Int = 0) {
+                if (depth > 40) return
                 when (node) {
                     is JSONObject -> {
                         val vr = node.optJSONObject("videoRenderer")
@@ -301,12 +304,12 @@ class YouTubeProvider(
 
                         val keys = node.keys()
                         while (keys.hasNext()) {
-                            walk(node.opt(keys.next()))
+                            walk(node.opt(keys.next()), depth + 1)
                         }
                     }
                     is JSONArray -> {
                         for (i in 0 until node.length()) {
-                            walk(node.opt(i))
+                            walk(node.opt(i), depth + 1)
                         }
                     }
                 }
@@ -343,7 +346,7 @@ class YouTubeProvider(
             for (i in 0 until formats.length()) {
                 val f = formats.optJSONObject(i) ?: continue
                 val url = f.optString("url", "")
-                if (url.startsWith("https://")) direct.add(f)
+                if (SecurityValidators.isAllowedVideoStreamUrl(url)) direct.add(f)
             }
             if (direct.isEmpty()) return null
             direct.firstOrNull { it.optInt("itag", -1) == 18 }?.let { return it }
@@ -571,49 +574,66 @@ class YouTubeProvider(
         onCallCreated: (Call) -> Unit = {},
         onProgress: (loaded: Long, total: Long) -> Unit = { _, _ -> }
     ): Long {
+        if (!SecurityValidators.isAllowedVideoStreamUrl(stream.url)) {
+            throw SecurityException("Blocked untrusted video stream URL")
+        }
         if (stream.contentLength != null && stream.contentLength > MAX_VIDEO_BYTES) {
             throw IOException("Video is too large (${stream.contentLength / 1_000_000} MB, max 80 MB). Try a shorter clip.")
         }
-        val req = Request.Builder()
-            .url(stream.url)
-            .header("User-Agent", ANDROID_UA)
-            .get()
-            .build()
-        val call = http.newCall(req)
-        onCallCreated(call)
+        // Follow up to 3 redirects ONLY if every target remains on *.googlevideo.com (blocks SSRF redirect pivots)
+        var currentUrl = stream.url
+        for (hop in 0..3) {
+            val req = Request.Builder()
+                .url(currentUrl)
+                .header("User-Agent", ANDROID_UA)
+                .get()
+                .build()
+            val call = http.newCall(req)
+            onCallCreated(call)
 
-        call.execute().use { res ->
-            if (!res.isSuccessful) throw IOException("Video download failed (HTTP ${res.code})")
-            val body = res.body ?: throw IOException("Empty video stream")
-            val total = body.contentLength().takeIf { it > 0 } ?: (stream.contentLength ?: 0L)
-            if (total > MAX_VIDEO_BYTES) {
-                throw IOException("Video is too large (${total / 1_000_000} MB, max 80 MB). Try a shorter clip.")
-            }
+            call.execute().use { res ->
+                if (res.code in 301..308) {
+                    val loc = res.header("Location") ?: throw IOException("Video redirect missing Location header")
+                    val resolved = URI(currentUrl).resolve(loc).toString()
+                    if (!SecurityValidators.isAllowedVideoStreamUrl(resolved)) {
+                        throw SecurityException("Blocked redirect to untrusted video host")
+                    }
+                    currentUrl = resolved
+                    return@use
+                }
+                if (!res.isSuccessful) throw IOException("Video download failed (HTTP ${res.code})")
+                val body = res.body ?: throw IOException("Empty video stream")
+                val total = body.contentLength().takeIf { it > 0 } ?: (stream.contentLength ?: 0L)
+                if (total > MAX_VIDEO_BYTES) {
+                    throw IOException("Video is too large (${total / 1_000_000} MB, max 80 MB). Try a shorter clip.")
+                }
 
-            targetFile.parentFile?.mkdirs()
-            var loaded = 0L
-            var lastReport = 0L
-            body.byteStream().use { input ->
-                FileOutputStream(targetFile).use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n == -1) break
-                        loaded += n
-                        if (loaded > MAX_VIDEO_BYTES) {
-                            throw IOException("Video exceeded 80 MB limit. Try a shorter clip.")
-                        }
-                        out.write(buf, 0, n)
-                        val now = System.currentTimeMillis()
-                        if (now - lastReport >= 120) {
-                            lastReport = now
-                            onProgress(loaded, total)
+                targetFile.parentFile?.mkdirs()
+                var loaded = 0L
+                var lastReport = 0L
+                body.byteStream().use { input ->
+                    FileOutputStream(targetFile).use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n == -1) break
+                            loaded += n
+                            if (loaded > MAX_VIDEO_BYTES) {
+                                throw IOException("Video exceeded 80 MB limit. Try a shorter clip.")
+                            }
+                            out.write(buf, 0, n)
+                            val now = System.currentTimeMillis()
+                            if (now - lastReport >= 120) {
+                                lastReport = now
+                                onProgress(loaded, total)
+                            }
                         }
                     }
                 }
+                onProgress(loaded, maxOf(loaded, total))
+                return loaded
             }
-            onProgress(loaded, maxOf(loaded, total))
-            return loaded
         }
+        throw IOException("Too many redirects while downloading video")
     }
 }

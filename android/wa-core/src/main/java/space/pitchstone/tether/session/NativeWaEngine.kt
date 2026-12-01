@@ -100,7 +100,7 @@ class NativeWaEngine(private val context: Context) {
                             pairedPhone = jid.substringBefore('@').substringBefore(':')
                             activePairingCode = null
                             state = "connecting"
-                            Log.i(WaLog.tag, "Paired cleanly as $pairedPhone — reconnecting to log in")
+                            Log.i(WaLog.tag, "Paired cleanly (${WaLog.maskId(pairedPhone)}) — reconnecting to log in")
                         }
 
                         override fun onLoggedIn() {
@@ -110,7 +110,7 @@ class NativeWaEngine(private val context: Context) {
                             lastError = null
                             state = "connected"
                             connectedSignal?.complete(Unit)
-                            Log.i(WaLog.tag, "Native WhatsApp Audio engine CONNECTED (+$pairedPhone)")
+                            Log.i(WaLog.tag, "Native WhatsApp Audio engine CONNECTED (${WaLog.maskId(pairedPhone)})")
                         }
 
                         override suspend fun onMessage(messages: List<MessageDecryptor.Result>) {
