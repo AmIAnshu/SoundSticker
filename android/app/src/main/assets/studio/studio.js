@@ -128,6 +128,7 @@
     if (conn && state.waPhone) {
       $("waConnPhone").textContent = `Connected (+${state.waPhone})`;
     }
+    ux?.syncUi();
   }
 
   async function refreshNativeWaStatus() {
@@ -138,6 +139,9 @@
       state.waState = res.state || "unlinked";
       state.waPhone = res.phone || null;
       syncWaUi();
+      if (state.waConnected && !wasConnected) {
+        ux?.refreshRecentChats();
+      }
       if (res.pairingCode && !state.waConnected) {
         $("waCodeText").textContent = res.pairingCode;
         $("waCodeBox").classList.remove("hidden");
@@ -696,6 +700,41 @@
     $("createBtn").textContent = "⚡ Create Sticker";
   }
 
+  function clearCurrentClip() {
+    if (state.creating) state.createAbort?.abort();
+    stopPlayback();
+    clearResult();
+    if (state.visualUrl) { URL.revokeObjectURL(state.visualUrl); state.visualUrl = null; }
+    if (state.aUrl) { URL.revokeObjectURL(state.aUrl); state.aUrl = null; }
+    state.visualKind = null;
+    state.visualFile = null;
+    state.gifDuration = 0;
+    state.audioFile = null;
+    state.audioSeparate = false;
+    state.aPeaks = null;
+    state.sourceCacheFileName = null;
+    state.loadedTitle = "";
+    state.ytCollapsed = false;
+    state.crop = { vw: 0, vh: 0, x: 0, y: 0, w: 0, h: 0, lock: state.crop.lock, hasFrame: false, mediaKey: "" };
+    $("vidPlayer").removeAttribute("src");
+    $("vidPlayer").load();
+    $("vidPlayer").classList.add("hidden");
+    $("imgPreview").removeAttribute("src");
+    $("imgPreview").classList.add("hidden");
+    $("auxAudio").removeAttribute("src");
+    $("videoTrimWrap").classList.add("hidden");
+    $("sepAudioWrap").classList.add("hidden");
+    $("mediaInfo").textContent = "";
+    $("ytGrid").querySelectorAll(".yt-card").forEach((c) => c.classList.remove("sel"));
+    $("galStatus").textContent = "Pick any downloaded video, image, or GIF from your phone — no login required.";
+    $("galStatus").className = "status";
+    $("ytStatus").textContent = state.ytItems.length
+      ? "Clip cleared. Pick another video or search above."
+      : "Search YouTube, paste any YouTube or Instagram Reel link, or share straight from YouTube / Instagram.";
+    $("ytStatus").className = "status";
+    refreshSections();
+  }
+
   function refreshSections() {
     const hasVisual = !!state.visualFile;
     $("secTrim").classList.toggle("hidden", !hasVisual && !state.audioFile);
@@ -1218,6 +1257,7 @@
 
       const hasVideoClip = state.visualKind === "video" && !!state.sourceCacheFileName;
       $("videoExportRow").classList.toggle("hidden", !hasVideoClip);
+      if (state.waConnected) ux?.refreshRecentChats();
       $("resultBox").classList.remove("hidden");
       $("createBtn").textContent = "↻ Re-Create Sticker";
 
@@ -1405,7 +1445,8 @@
           sendWaBtn.disabled = true;
           sendWaBtn.textContent = "Sending…";
           try {
-            const r = await nativeCall("sendSavedNativeAudioSticker", [item.id, "self"]);
+            const target = $("libTargetSel")?.value || "self";
+            const r = await nativeCall("sendSavedNativeAudioSticker", [item.id, target]);
             $("libStatus").textContent = `✓ Audio Sticker “${item.name}” sent to ${r.sentTo || "You (Self Chat)"}!`;
             $("libStatus").className = "status ok";
           } catch (e) {
@@ -1454,7 +1495,10 @@
     const sec = d.section || "create";
     $("sectionCreate").classList.toggle("hidden", sec !== "create");
     $("sectionLibrary").classList.toggle("hidden", sec !== "library");
-    if (sec === "library") loadLibrary();
+    if (sec === "library") {
+      ux?.refreshRecentChats();
+      loadLibrary();
+    }
   });
 
   onNativeEvent("sharedYouTubeUrl", (d) => {
@@ -1487,6 +1531,24 @@
       $("galStatus").textContent = "Could not load shared file: " + e.message;
       $("galStatus").className = "status err";
     }
+  });
+
+  const ux = window.SoundStickerUx?.init({
+    $,
+    nativeCall,
+    getWaConnected: () => state.waConnected,
+    getWaPhone: () => state.waPhone,
+    onClearClip: clearCurrentClip,
+    onConfirmPaste: (info) => {
+      $("ytInput").value = info.text;
+      const v = info.text.trim();
+      $("ytSearchBtn").textContent = looksLikeIgUrl(v) ? "Load Reel" : looksLikeYtUrl(v) ? "Load" : "Search";
+      if (info.kind === "youtube" || info.kind === "instagram") {
+        doYouTubeSearchOrLoad();
+      } else {
+        $("ytInput").focus();
+      }
+    },
   });
 
   // Boot

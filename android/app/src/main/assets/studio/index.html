@@ -36,8 +36,20 @@
             <input id="ytInput" type="search" class="search-in" autocomplete="off" placeholder="Search YouTube or paste YT / Instagram Reel link…" />
             <div id="acMenu" class="ac-menu hidden"></div>
           </div>
+          <button id="ytPasteBtn" class="sec compact" type="button" title="Preview &amp; paste from clipboard">Paste</button>
           <button id="ytSearchBtn" class="act" type="button">Search</button>
           <button id="ytCancelBtn" class="sec hidden" type="button">Cancel</button>
+        </div>
+
+        <div id="pastePreviewBox" class="paste-preview hidden">
+          <div class="paste-preview-top">
+            <span id="pastePreviewBadge" class="paste-badge"></span>
+            <span class="muted">Clipboard preview</span>
+            <span class="grow"></span>
+            <button id="pasteCancelBtn" class="sec compact" type="button">Cancel</button>
+            <button id="pasteConfirmBtn" class="act compact" type="button">Paste</button>
+          </div>
+          <div id="pastePreviewText" class="paste-preview-text"></div>
         </div>
 
         <div class="chips" id="ytFilters">
@@ -121,6 +133,7 @@
         <span class="step-n">2</span>
         <h2>Trim Moment</h2>
         <span id="clipDurBadge" class="dur-badge">0.00 s</span>
+        <button id="clearClipBtn" class="sec compact" type="button" title="Clear loaded clip">✕ Clear</button>
       </div>
       <div id="mediaInfo" class="muted num media-info-line"></div>
 
@@ -255,6 +268,7 @@
           <input id="waTargetIn" type="tel" class="text-in grow" placeholder="Or enter phone w/ country code (e.g. 9198…)" />
           <button id="sendAudioTargetBtn" class="sec compact" type="button">Send</button>
         </div>
+        <div id="waTargetChips" class="chips hidden"></div>
 
         <!-- Zero-Login Quick Exports -->
         <div class="share-primary-grid" style="margin-top:10px">
@@ -276,6 +290,12 @@
         <h2>My Stickers</h2>
         <span class="grow"></span>
         <button id="libAddWaBtn" class="sec compact" type="button">➕ WA Tray</button>
+      </div>
+      <div id="libTargetRow" class="row hidden" style="margin-bottom:8px">
+        <span class="muted">Send to:</span>
+        <select id="libTargetSel" class="lib-target-select grow" aria-label="Send saved sticker recipient">
+          <option value="self">You (Self Chat)</option>
+        </select>
       </div>
       <div id="libStatus" class="status">All your created stickers are saved here. Tap any sticker to play with sound, or tap 🔊 Send!</div>
       <div id="libGrid" class="lib-grid"></div>
@@ -372,6 +392,7 @@
 
   <audio id="auxAudio" preload="auto"></audio>
   <script src="./convert.js"></script>
+  <script src="./studio-ux.js"></script>
   <script src="./studio.js"></script>
 </body>
 </html>

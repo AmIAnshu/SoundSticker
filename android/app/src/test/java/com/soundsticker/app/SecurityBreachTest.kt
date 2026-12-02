@@ -179,6 +179,25 @@ class SecurityBreachTest {
         val html = htmlFile.readText()
         assertTrue("index.html must enforce CSP meta header", html.contains("""http-equiv="Content-Security-Policy""""))
         assertTrue("CSP must block object-src", html.contains("object-src 'none'"))
+        assertTrue("index.html must load studio-ux.js", html.contains("""./studio-ux.js"""))
+        assertTrue("index.html must include paste preview controls", html.contains("ytPasteBtn") && html.contains("pastePreviewBox"))
+        assertTrue("index.html must include clear clip and target selector controls", html.contains("clearClipBtn") && html.contains("waTargetChips") && html.contains("libTargetSel"))
         assertNotNull(File("src/main/res/xml/network_security_config.xml").takeIf { it.exists() })
+
+        val cssFile = File("src/main/assets/studio/studio.css")
+        assertTrue(cssFile.exists())
+        assertFalse("studio.css must not reference undefined --ink color variable", cssFile.readText().contains("var(--ink)"))
+    }
+
+    @Test
+    fun sanitizeClipboardText_trimsStripsControlCharsAndCapsLength() {
+        assertEquals("", SecurityValidators.sanitizeClipboardText(null))
+        assertEquals("", SecurityValidators.sanitizeClipboardText("   \n\t  "))
+        assertEquals(
+            "https://youtu.be/dQw4w9WgXcQ",
+            SecurityValidators.sanitizeClipboardText("  https://youtu.be/dQw4w9WgXcQ\u0000\u0007 \n")
+        )
+        val oversized = "a".repeat(3000)
+        assertEquals(2048, SecurityValidators.sanitizeClipboardText(oversized).length)
     }
 }

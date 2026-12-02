@@ -536,6 +536,20 @@ class StudioBridge(
     }
 
     @JavascriptInterface
+    fun readClipboardText(reqId: String) {
+        mainHandler.post {
+            val text = try {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val raw = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)
+                SecurityValidators.sanitizeClipboardText(raw)
+            } catch (_: Exception) {
+                ""
+            }
+            respond(reqId, JSONObject().put("ok", true).put("text", text))
+        }
+    }
+
+    @JavascriptInterface
     fun openWhatsAppApp() {
         mainHandler.post {
             try {
