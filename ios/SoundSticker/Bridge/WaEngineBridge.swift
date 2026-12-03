@@ -1,6 +1,6 @@
 import Foundation
 import UIKit
-import WaCore
+@preconcurrency import WaCore
 
 public enum WaLinkState: String {
     case unlinked
@@ -36,18 +36,18 @@ public final class WaEngineBridge: NSObject, ObservableObject {
 
     private func setupEngine() {
         let cb = CallbackAdapter(bridge: self)
-        do {
-            let eng = try WacoreNewEngine(dbPath, cb)
-            self.engine = eng
-            if eng.isLinked() {
-                self.phone = eng.getPhone()
-                self.state = .connecting
-                DispatchQueue.global(qos: .userInitiated).async {
-                    try? eng.startIfLinked()
-                }
+        var nsErr: NSError?
+        guard let eng = WacoreNewEngine(dbPath, cb, &nsErr) else {
+            self.statusDetail = "WA init failed: \(nsErr?.localizedDescription ?? "Unknown error")"
+            return
+        }
+        self.engine = eng
+        if eng.isLinked() {
+            self.phone = eng.getPhone()
+            self.state = .connecting
+            DispatchQueue.global(qos: .userInitiated).async {
+                try? eng.startIfLinked()
             }
-        } catch {
-            self.statusDetail = "WA init failed: \(error.localizedDescription)"
         }
     }
 
@@ -72,11 +72,12 @@ public final class WaEngineBridge: NSObject, ObservableObject {
         beginPairingKeepAlive()
         return try await withCheckedThrowingContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    let code = try eng.requestPairCode(fullDigits)
+                var nsErr: NSError?
+                let code = eng.requestPairCode(fullDigits, error: &nsErr)
+                if let nsErr {
+                    cont.resume(throwing: nsErr)
+                } else {
                     cont.resume(returning: code)
-                } catch {
-                    cont.resume(throwing: error)
                 }
             }
         }
@@ -97,17 +98,19 @@ public final class WaEngineBridge: NSObject, ObservableObject {
         }
         return try await withCheckedThrowingContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    let msgId = try eng.sendAudioSticker(
-                        target,
-                        webpBytes: webpData,
-                        oggBytes: oggData ?? Data(),
-                        audioSeconds: audioSeconds,
-                        isAnimated: isAnimated
-                    )
+                var nsErr: NSError?
+                let msgId = eng.sendAudioSticker(
+                    target,
+                    webpBytes: webpData,
+                    oggBytes: oggData ?? Data(),
+                    audioSeconds: audioSeconds,
+                    isAnimated: isAnimated,
+                    error: &nsErr
+                )
+                if let nsErr {
+                    cont.resume(throwing: nsErr)
+                } else {
                     cont.resume(returning: msgId)
-                } catch {
-                    cont.resume(throwing: error)
                 }
             }
         }
