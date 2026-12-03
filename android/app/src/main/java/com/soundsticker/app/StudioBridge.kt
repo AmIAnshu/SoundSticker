@@ -127,22 +127,6 @@ class StudioBridge(
         mainHandler.post { onSetBottomNavVisible(visible) }
     }
 
-    @JavascriptInterface
-    fun readClipboardText(reqId: String) {
-        mainHandler.post {
-            try {
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                val clip = cm?.primaryClip
-                val text = if (clip != null && clip.itemCount > 0) {
-                    clip.getItemAt(0).coerceToText(context)?.toString()?.trim()?.take(512).orEmpty()
-                } else ""
-                respond(reqId, JSONObject().put("ok", true).put("text", text))
-            } catch (e: Exception) {
-                respond(reqId, JSONObject().put("ok", false).put("error", e.message ?: "Clipboard unavailable"))
-            }
-        }
-    }
-
     // --- Automatic In-App Updater ---
 
     @JavascriptInterface
@@ -591,6 +575,20 @@ class StudioBridge(
                 }
                 cm?.setPrimaryClip(clip)
             } catch (_: Exception) { /* ignore */ }
+        }
+    }
+
+    @JavascriptInterface
+    fun readClipboardText(reqId: String) {
+        mainHandler.post {
+            val text = try {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val raw = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)
+                SecurityValidators.sanitizeClipboardText(raw)
+            } catch (_: Exception) {
+                ""
+            }
+            respond(reqId, JSONObject().put("ok", true).put("text", text))
         }
     }
 

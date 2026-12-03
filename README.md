@@ -83,7 +83,7 @@ Works on **Chrome 111+**, **Brave**, **Edge**, **Opera**, **Vivaldi**, and **Arc
 - **Signed & Hardened Android Release:** R8-shrunk, non-debuggable (`debuggable=false`), signed with a dedicated **RSA-4096** release key (APK Signature v2 + v3), zero dangerous runtime permissions.
 - **Hardware-Backed Encryption:** WhatsApp Signal/Noise keys in `soundsticker_wa.db` are encrypted at rest with **AndroidKeyStore AES-256-GCM** (`allowBackup=false`).
 - **Strict Network & WebView Isolation:** Origin-locked WebView + strict CSP, HTTPS-only CDN allowlists (`*.googlevideo.com`, `*.cdninstagram.com`, `*.fbcdn.net`, `www.myinstants.com`, `*.whatsapp.net`), per-hop redirect SSRF validation, `80 MB` download cap, and PII-redacted logs.
-- **70 Automated Tests:** `37` JS/Instagram/live-breach tests + `33` Android `:app` & `:wa-core` security/unit tests.
+- **74 Automated Tests:** `40` JS/UX/Instagram/live-breach tests + `34` Android `:app` & `:wa-core` security/unit tests.
 
 </details>
 

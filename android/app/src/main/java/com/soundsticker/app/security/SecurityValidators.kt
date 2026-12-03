@@ -18,6 +18,7 @@ object SecurityValidators {
     const val MAX_AUDIO_BYTES = 1_048_576                 // 1 MB hard WhatsApp audio sticker cap
     const val MAX_SHARE_WEBP_BYTES = 2 * 1024 * 1024      // 2 MB cap for share intent
     const val MAX_BASE64_STICKER_CHARS = 2_800_000        // ~2 MB decoded upper bound
+    const val MAX_CLIPBOARD_CHARS = 2048                  // Cap clipboard reads to URL/search bounds
 
     private val ALLOWED_WEBVIEW_THUMB_HOSTS = setOf(
         "i.ytimg.com",
@@ -219,5 +220,24 @@ object SecurityValidators {
         } catch (_: Exception) {
             false
         }
+    }
+
+    /** Strips control characters, trims whitespace, and caps clipboard text length. */
+    fun sanitizeClipboardText(raw: CharSequence?): String {
+        if (raw == null) return ""
+        val sb = StringBuilder()
+        val scanLimit = minOf(raw.length, MAX_CLIPBOARD_CHARS * 2)
+        for (i in 0 until scanLimit) {
+            val ch = raw[i]
+            val code = ch.code
+            if (code < 0x20 || code == 0x7F) {
+                if ((ch == '\n' || ch == '\r' || ch == '\t') && sb.isNotEmpty()) sb.append(' ')
+                continue
+            }
+            if (sb.isEmpty() && ch.isWhitespace()) continue
+            sb.append(ch)
+            if (sb.length >= MAX_CLIPBOARD_CHARS) break
+        }
+        return sb.toString().trimEnd().take(MAX_CLIPBOARD_CHARS)
     }
 }
