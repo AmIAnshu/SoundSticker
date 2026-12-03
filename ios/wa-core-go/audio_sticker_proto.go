@@ -51,7 +51,7 @@ func EncodeAudioMessage(audio UploadedMedia, seconds int) []byte {
 	b = appendStringField(b, 1, audio.URL)
 	b = appendStringField(b, 2, "audio/ogg; codecs=opus")
 	b = appendBytesField(b, 3, audio.FileSHA256)
-	b = appendVarintField(b, 4, audio.FileLength)
+	b = appendVarintField(b, 4, uint64(audio.FileLength))
 	b = appendVarintField(b, 5, uint64(seconds))
 	b = appendBoolField(b, 6, false) // ptt = false
 	b = appendBytesField(b, 7, audio.MediaKey)
@@ -72,7 +72,7 @@ func EncodeStickerMessage(sticker UploadedMedia, width int, height int, isAnimat
 	b = appendVarintField(b, 6, uint64(height))
 	b = appendVarintField(b, 7, uint64(width))
 	b = appendStringField(b, 8, sticker.DirectPath)
-	b = appendVarintField(b, 9, sticker.FileLength)
+	b = appendVarintField(b, 9, uint64(sticker.FileLength))
 	b = appendVarintField(b, 10, uint64(sticker.MediaKeyTimestamp))
 	b = appendBoolField(b, 13, isAnimated)
 	b = appendVarintField(b, 18, uint64(time.Now().UnixMilli()))

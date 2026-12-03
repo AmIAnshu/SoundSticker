@@ -52,8 +52,6 @@ func NewEngine(dbPath string, cb StatusCallback) (*Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open wa store: %w", err)
 	}
-	// SQLite in Go runs cleanest with a single writer connection on iOS.
-	container.DB.SetMaxOpenConns(1)
 
 	deviceStore, err := container.GetFirstDevice(ctx)
 	if err != nil {
