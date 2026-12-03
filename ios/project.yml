@@ -1,0 +1,64 @@
+name: SoundSticker
+options:
+  bundleIdPrefix: com.soundsticker
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+packages:
+  libwebp:
+    url: https://github.com/SDWebImage/libwebp-Xcode.git
+    from: "1.4.0"
+
+targets:
+  SoundSticker:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: SoundSticker
+    dependencies:
+      - package: libwebp
+        product: libwebp
+      - framework: Frameworks/WaCore.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.soundsticker.ios
+        PRODUCT_NAME: SoundSticker
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        INFOPLIST_FILE: SoundSticker/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_BITCODE: NO
+        DEAD_CODE_STRIPPING: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        OTHER_LDFLAGS: "$(inherited) -lc++"
+
+  SoundStickerTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: SoundStickerTests
+    dependencies:
+      - target: SoundSticker
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.soundsticker.ios.tests
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  SoundSticker:
+    build:
+      targets:
+        SoundSticker: all
+        SoundStickerTests: [test]
+    test:
+      targets:
+        - name: SoundStickerTests

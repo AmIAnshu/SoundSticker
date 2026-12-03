@@ -1,0 +1,25 @@
+{
+  "name": "SoundSticker iOS Prototype",
+  "identifier": "com.soundsticker.ios.source",
+  "subtitle": "WhatsApp Audio Stickers on iOS",
+  "apps": [
+    {
+      "name": "SoundSticker",
+      "bundleIdentifier": "com.soundsticker.ios",
+      "developerName": "AmIAnshu",
+      "subtitle": "30 fps WhatsApp Audio Stickers",
+      "localizedDescription": "Create and send 30 fps WhatsApp Audio Stickers from YouTube, Instagram Reels, Photos/Files, and Meme Sounds.",
+      "iconURL": "https://raw.githubusercontent.com/AmIAnshu/SoundSticker/main/ios/SoundSticker/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+      "tintColor": "25D366",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "date": "2026-12-03",
+          "localizedDescription": "Initial iOS Prototype build via macOS CI.",
+          "downloadURL": "https://github.com/AmIAnshu/SoundSticker/releases/download/ios-v0.1.0-prototype/SoundSticker-v0.1.0-prototype.ipa",
+          "size": 0
+        }
+      ]
+    }
+  ]
+}

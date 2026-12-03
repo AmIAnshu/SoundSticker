@@ -14,4 +14,9 @@ android/.kotlin/
 android/local.properties
 android/build/
 android/*/build/
+ios/Frameworks/
+ios/SoundSticker.xcodeproj/
+ios/build/
+ios/.build/
+*.ipa
 preview/

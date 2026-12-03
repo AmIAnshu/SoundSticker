@@ -1,0 +1,111 @@
+name: SoundSticker iOS Prototype
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-prototype.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ios-prototype:
+    name: Build WaCore + Test Simulator + Package IPA
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go 1.23
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Run Go WaCore unit tests & tidy dependencies
+        working-directory: ios/wa-core-go
+        run: |
+          go mod tidy
+          go test -v ./...
+
+      - name: Install gomobile & build WaCore.xcframework
+        working-directory: ios/wa-core-go
+        run: |
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          go install golang.org/x/mobile/cmd/gobind@latest
+          go get golang.org/x/mobile/bind
+          gomobile init
+          mkdir -p ../Frameworks
+          gomobile bind -target=ios -iosversion=16.0 -o ../Frameworks/WaCore.xcframework .
+
+      - name: Generate Xcode project with XcodeGen
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Resolve Swift Package dependencies
+        working-directory: ios
+        run: xcodebuild -resolvePackageDependencies -project SoundSticker.xcodeproj -scheme SoundSticker
+
+      - name: Select available iOS Simulator
+        id: sim
+        run: |
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)
+          for runtime, devs in sorted(data.get('devices', {}).items(), reverse=True):
+              if 'iOS' not in runtime: continue
+              for d in devs:
+                  if 'iPhone' in d.get('name', '') and d.get('isAvailable'):
+                      print(d['udid'])
+                      sys.exit(0)
+          ")
+          echo "udid=$SIM_ID" >> "$GITHUB_OUTPUT"
+          echo "Selected Simulator UDID: $SIM_ID"
+
+      - name: Run SoundStickerTests on iOS Simulator
+        working-directory: ios
+        run: |
+          xcodebuild test \
+            -project SoundSticker.xcodeproj \
+            -scheme SoundSticker \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build unsigned Release SoundSticker.app for iOS (arm64)
+        working-directory: ios
+        run: |
+          xcodebuild build \
+            -project SoundSticker.xcodeproj \
+            -scheme SoundSticker \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package unsigned SoundSticker-v0.1.0-prototype.ipa
+        working-directory: ios
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/Build/Products/Release-iphoneos/SoundSticker.app build/ipa/Payload/
+          if [ -f Frameworks/WaCore.xcframework/ios-arm64/WaCore.framework/WaCore ] && \
+             file Frameworks/WaCore.xcframework/ios-arm64/WaCore.framework/WaCore | grep -q "dynamically linked"; then
+            mkdir -p build/ipa/Payload/SoundSticker.app/Frameworks
+            cp -R Frameworks/WaCore.xcframework/ios-arm64/WaCore.framework build/ipa/Payload/SoundSticker.app/Frameworks/
+          fi
+          cd build/ipa
+          zip -qry ../../SoundSticker-v0.1.0-prototype.ipa Payload
+          ls -lh ../../SoundSticker-v0.1.0-prototype.ipa
+          shasum -a 256 ../../SoundSticker-v0.1.0-prototype.ipa
+
+      - name: Upload iOS Prototype IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SoundSticker-v0.1.0-prototype-ipa
+          path: ios/SoundSticker-v0.1.0-prototype.ipa
+          retention-days: 30
