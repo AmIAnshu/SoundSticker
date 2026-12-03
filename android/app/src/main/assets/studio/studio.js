@@ -90,8 +90,9 @@
     audioSeparate: false,
     vDur: 0, vOffset: 0, vStart: 0, vEnd: 0, vPh: 0, vStopAt: null,
     aDur: 0, aStart: 0, aEnd: 0, aPh: 0, aPeaks: null, aPeakMax: 1, aUrl: null, aStopAt: null,
-    mode: "ajustar",
+    mode: "recortar",
     crop: { vw: 0, vh: 0, x: 0, y: 0, w: 0, h: 0, lock: true, hasFrame: false, mediaKey: "" },
+    activeHistoryEntry: null,
     creating: false,
     createAbort: null,
     result: null,
@@ -116,12 +117,12 @@
   function showSentPopup(recipientName, count = 1) {
     if (recipientName === "YOU") {
       $("sentModalMsg").textContent = count > 1
-        ? `${count} Stickers have been sent to (YOU)`
-        : "Sticker has been sent to (YOU)";
+        ? `${count} stickers sent to (YOU)`
+        : "Sticker sent to (YOU)";
     } else {
       $("sentModalMsg").textContent = count > 1
-        ? `${count} Stickers have been sent to ${recipientName}`
-        : `Sticker has been sent to ${recipientName}`;
+        ? `${count} stickers sent to ${recipientName}`
+        : `Sticker sent to ${recipientName}`;
     }
     $("sentModalBackdrop").classList.remove("hidden");
   }
@@ -136,13 +137,13 @@
     const t = theme === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", t);
     localStorage.setItem("ss_theme", t);
+    window.AndroidStudio?.setAppTheme?.(t);
   }
   applyTheme(localStorage.getItem("ss_theme") || "dark");
   $("themeToggleBtn").addEventListener("click", () => {
     const cur = document.documentElement.getAttribute("data-theme");
     const next = cur === "light" ? "dark" : "light";
     applyTheme(next);
-    showToast(next === "light" ? "Light theme enabled" : "WhatsApp Dark theme enabled");
   });
 
   // Restore Pack/Author metadata & phone
@@ -153,8 +154,124 @@
   $("authorIn").addEventListener("change", () => localStorage.setItem("ss_author", $("authorIn").value));
   $("waPhoneIn").addEventListener("change", () => localStorage.setItem("ss_phone", $("waPhoneIn").value));
 
-  // ============================================================ Automatic In-App Updater
+  // ============================================================ Automatic In-App Updater + What's New
   let dismissedUpdateTag = sessionStorage.getItem("ss_dismissed_update") || "";
+
+  const WHATS_NEW_FLASH = {
+    "1.8.1": [
+      "Fixed dark mode bottom navigation bar",
+      "Removed theme switch popup",
+      "Redesigned sent popup",
+      "Locked app to 60fps for smoother battery",
+      "Replaced Trending YT with Recent History",
+      "Default crop set to Fill 1:1",
+      "New SoundSticker app icon",
+    ],
+  };
+
+  function parseFlashBullets(rawNotes, version) {
+    const lines = String(rawNotes || "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith("- ") || l.startsWith("* "))
+      .map((l) =>
+        l.replace(/^[-*]\s+/, "")
+          .replace(/\*\*/g, "")
+          .replace(/`/g, "")
+          .trim()
+      )
+      .filter((l) => l && !/\.apk|\.zip|sha-256|bytes|chrom[e:]/i.test(l))
+      .slice(0, 7);
+    if (lines.length) return lines;
+    return WHATS_NEW_FLASH[version] || ["Performance and bug fixes"];
+  }
+
+  function renderFlashList(ulEl, bullets) {
+    ulEl.textContent = "";
+    for (const text of bullets) {
+      const li = document.createElement("li");
+      li.textContent = text;
+      ulEl.append(li);
+    }
+  }
+
+  function showWhatsNewIfNeeded() {
+    const curVer = String(window.AndroidStudio?.getAppVersion?.() || "").trim() || "1.8.1";
+    const lastSeen = localStorage.getItem("ss_last_seen_version") || "";
+    if (lastSeen === curVer) return;
+    const bullets = WHATS_NEW_FLASH[curVer];
+    if (!bullets || !bullets.length) {
+      localStorage.setItem("ss_last_seen_version", curVer);
+      return;
+    }
+    $("whatsNewTitle").textContent = `What's new in v${curVer}`;
+    renderFlashList($("whatsNewList"), bullets);
+    $("whatsNewModalBackdrop").classList.remove("hidden");
+  }
+
+  function dismissWhatsNew() {
+    const curVer = String(window.AndroidStudio?.getAppVersion?.() || "").trim() || "1.8.1";
+    localStorage.setItem("ss_last_seen_version", curVer);
+    $("whatsNewModalBackdrop").classList.add("hidden");
+  }
+  $("whatsNewDoneBtn").addEventListener("click", dismissWhatsNew);
+  $("whatsNewModalBackdrop").addEventListener("click", (ev) => {
+    if (ev.target === $("whatsNewModalBackdrop")) dismissWhatsNew();
+  });
+
+  function openUpdateModal(res) {
+    $("updateModalTitle").textContent = `Update v${res.latestVersion} available`;
+    $("updateModalSub").textContent = res.apkSizeBytes
+      ? `Download size: ${fmtB(res.apkSizeBytes)}`
+      : "Ready to install";
+    renderFlashList($("updateNotesList"), parseFlashBullets(res.releaseNotes, res.latestVersion));
+    $("updateModalBar").classList.add("hidden");
+    $("updateModalBackdrop").classList.remove("hidden");
+  }
+
+  function dismissUpdatePrompt() {
+    $("updateBanner").classList.add("hidden");
+    $("updateModalBackdrop").classList.add("hidden");
+    if (state.updateInfo?.tagName) {
+      dismissedUpdateTag = state.updateInfo.tagName;
+      sessionStorage.setItem("ss_dismissed_update", dismissedUpdateTag);
+    }
+  }
+
+  async function startAppUpdateInstall() {
+    if (state.updatingApk || !state.updateInfo?.downloadUrl) return;
+    state.updatingApk = true;
+    $("updateNowBtn").disabled = true;
+    $("updateModalNowBtn").disabled = true;
+    $("updateNowBtn").textContent = "Downloading…";
+    $("updateModalNowBtn").textContent = "Downloading…";
+    $("updateBar").classList.remove("hidden");
+    $("updateModalBar").classList.remove("hidden");
+    $("updateBarIn").style.width = "5%";
+    $("updateModalBarIn").style.width = "5%";
+    try {
+      const res = await nativeCall("downloadAndInstallUpdate", [state.updateInfo.downloadUrl]);
+      const msg = res.status === "permission_required"
+        ? "Allow 'Install unknown apps' in Settings, then tap Update now again"
+        : "Installer opened — tap Update to keep chats and stickers";
+      $("updateSub").textContent = msg;
+      $("updateModalSub").textContent = msg;
+      if (res.status === "permission_required") {
+        showToast("Allow 'Install unknown apps' in Settings");
+      }
+    } catch (e) {
+      const errMsg = "Update failed: " + e.message;
+      $("updateSub").textContent = errMsg;
+      $("updateModalSub").textContent = errMsg;
+      showToast(errMsg);
+    } finally {
+      state.updatingApk = false;
+      $("updateNowBtn").disabled = false;
+      $("updateModalNowBtn").disabled = false;
+      $("updateNowBtn").textContent = "Update Now";
+      $("updateModalNowBtn").textContent = "Update now";
+    }
+  }
 
   async function checkForUpdates(manual = false) {
     if (manual) {
@@ -168,9 +285,10 @@
         if (manual || res.tagName !== dismissedUpdateTag) {
           $("updateTitle").textContent = `Update v${res.latestVersion} available`;
           $("updateSub").textContent = res.apkSizeBytes
-            ? `Verified SoundSticker APK · ${fmtB(res.apkSizeBytes)}`
-            : "Verified SoundSticker APK ready";
+            ? `v${res.latestVersion} · ${fmtB(res.apkSizeBytes)}`
+            : `v${res.latestVersion} ready`;
           $("updateBanner").classList.remove("hidden");
+          openUpdateModal(res);
         }
       } else if (manual) {
         showToast(`You're on the latest version (v${res.currentVersion})`);
@@ -188,45 +306,25 @@
   onNativeEvent("updateProgress", (d) => {
     const pct = Math.max(0, Math.min(100, Number(d.pct) || 0));
     $("updateBar").classList.remove("hidden");
+    $("updateModalBar").classList.remove("hidden");
     $("updateBarIn").style.width = pct + "%";
-    $("updateSub").textContent = pct < 100
-      ? `Downloading verified APK… ${pct}%`
-      : "Verifying signature & launching installer…";
+    $("updateModalBarIn").style.width = pct + "%";
+    const statusTxt = pct < 100
+      ? `Downloading update… ${pct}%`
+      : "Verifying signature & opening installer…";
+    $("updateSub").textContent = statusTxt;
+    $("updateModalSub").textContent = statusTxt;
   });
 
-  $("updateDismissBtn").addEventListener("click", () => {
-    $("updateBanner").classList.add("hidden");
-    if (state.updateInfo?.tagName) {
-      dismissedUpdateTag = state.updateInfo.tagName;
-      sessionStorage.setItem("ss_dismissed_update", dismissedUpdateTag);
+  $("updateDismissBtn").addEventListener("click", dismissUpdatePrompt);
+  $("updateModalLaterBtn").addEventListener("click", dismissUpdatePrompt);
+  $("updateModalBackdrop").addEventListener("click", (ev) => {
+    if (ev.target === $("updateModalBackdrop") && !state.updatingApk) {
+      $("updateModalBackdrop").classList.add("hidden");
     }
   });
-
-  $("updateNowBtn").addEventListener("click", async () => {
-    if (state.updatingApk || !state.updateInfo?.downloadUrl) return;
-    state.updatingApk = true;
-    $("updateNowBtn").disabled = true;
-    $("updateNowBtn").textContent = "Downloading…";
-    $("updateBar").classList.remove("hidden");
-    $("updateBarIn").style.width = "5%";
-    try {
-      const res = await nativeCall("downloadAndInstallUpdate", [state.updateInfo.downloadUrl]);
-      if (res.status === "permission_required") {
-        $("updateSub").textContent = "Enable 'Install unknown apps' for SoundSticker, then tap Update Now again.";
-        showToast("Allow 'Install unknown apps' in Settings to finish updating.");
-      } else {
-        $("updateSub").textContent = "Installer opened — tap Update to keep your chats & stickers!";
-      }
-    } catch (e) {
-      $("updateSub").textContent = "Update failed: " + e.message;
-      showToast("Update error: " + e.message);
-    } finally {
-      state.updatingApk = false;
-      $("updateNowBtn").disabled = false;
-      $("updateNowBtn").textContent = "Update Now";
-    }
-  });
-
+  $("updateNowBtn").addEventListener("click", startAppUpdateInstall);
+  $("updateModalNowBtn").addEventListener("click", startAppUpdateInstall);
   $("checkUpdateBtn").addEventListener("click", () => checkForUpdates(true));
 
   // ============================================================ Native Pure-Kotlin WhatsApp Audio Bridge
@@ -399,6 +497,7 @@
     $("homeQuickArea").classList.toggle("hidden", mode !== "default");
     $("ytResultsWrap").classList.toggle("hidden", mode !== "search");
     $("homeSoundsWrap").classList.toggle("hidden", mode !== "sounds");
+    $("homeHistoryWrap").classList.toggle("hidden", mode !== "history");
     $("ytFilters").classList.toggle("hidden", mode !== "search");
     if (mode === "default") {
       $("ytStatus").classList.add("hidden");
@@ -568,11 +667,130 @@
 
   $("ytBackHomeBtn").addEventListener("click", () => setHomeMode("default"));
   $("soundsBackHomeBtn").addEventListener("click", () => setHomeMode("default"));
+  $("historyBackHomeBtn").addEventListener("click", () => setHomeMode("default"));
 
-  $("openTrendingTile").addEventListener("click", () => {
-    $("ytInput").value = "meme";
-    updateSearchBtnLabel();
-    doYouTubeSearchOrLoad();
+  // ============================================================ Recent History (Played & Clipped)
+  const HISTORY_STORAGE_KEY = "ss_recent_history";
+  const MAX_HISTORY_ITEMS = 20;
+
+  function loadHistoryEntries() {
+    try {
+      const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveHistoryEntries(items) {
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(items.slice(0, MAX_HISTORY_ITEMS)));
+    } catch { /* ignore storage quota */ }
+  }
+
+  function formatHistoryAge(ts) {
+    const mins = Math.max(0, Math.floor((Date.now() - (ts || 0)) / 60000));
+    if (mins < 1) return "Just now";
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    return `${Math.floor(hrs / 24)}d ago`;
+  }
+
+  function recordHistoryEntry(entry) {
+    if (!entry || !entry.key) return;
+    const list = loadHistoryEntries().filter((x) => x && x.key !== entry.key);
+    list.unshift({
+      key: entry.key,
+      source: entry.source || "Clip",
+      title: String(entry.title || "Untitled clip").slice(0, 120),
+      videoId: entry.videoId || "",
+      url: entry.url || "",
+      thumbnail: entry.thumbnail || "",
+      stickered: !!entry.stickered,
+      ts: Date.now(),
+    });
+    saveHistoryEntries(list);
+    if (state.homeMode === "history") renderHistoryList();
+  }
+
+  function renderHistoryList() {
+    const items = loadHistoryEntries();
+    const listEl = $("historyList");
+    listEl.textContent = "";
+    $("historyClearBtn").classList.toggle("hidden", !items.length);
+    if (!items.length) {
+      $("historyStatus").textContent = "No history yet — play a video or create a sticker to see it here.";
+      return;
+    }
+    $("historyStatus").textContent = "Tap any item to reload it into the studio.";
+    for (const item of items) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "history-row";
+
+      if (item.thumbnail) {
+        const img = document.createElement("img");
+        img.className = "history-thumb";
+        img.src = item.thumbnail;
+        img.alt = "";
+        img.loading = "lazy";
+        row.append(img);
+      } else {
+        const ico = document.createElement("span");
+        ico.className = "history-ico";
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("width", "16");
+        svg.setAttribute("height", "16");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "1.8");
+        const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+        poly.setAttribute("points", "6 4 20 12 6 20 6 4");
+        svg.appendChild(poly);
+        ico.append(svg);
+        row.append(ico);
+      }
+
+      const body = document.createElement("span");
+      body.className = "history-body";
+      const ttl = document.createElement("div");
+      ttl.className = "history-title";
+      ttl.textContent = item.title;
+      const meta = document.createElement("div");
+      meta.className = "history-meta";
+      const tag = item.stickered ? `${item.source} · Sticker created` : item.source;
+      meta.textContent = `${tag} · ${formatHistoryAge(item.ts)}`;
+      body.append(ttl, meta);
+
+      row.append(body);
+      row.addEventListener("click", () => {
+        if (item.source === "YouTube" && (item.videoId || item.url)) {
+          $("ytInput").value = item.url || `https://youtu.be/${item.videoId}`;
+          updateSearchBtnLabel();
+          downloadYouTubeItem(item.videoId || item.url, item.title, 0, null, item.thumbnail || "");
+        } else if (item.source === "Reel" && item.url) {
+          $("ytInput").value = item.url;
+          updateSearchBtnLabel();
+          downloadInstagramUrl(item.url);
+        } else {
+          showToast("Local clip from gallery — pick the file again or check My Stickers");
+        }
+      });
+      listEl.append(row);
+    }
+  }
+
+  $("openHistoryTile").addEventListener("click", () => {
+    renderHistoryList();
+    setHomeMode("history");
+  });
+
+  $("historyClearBtn").addEventListener("click", () => {
+    saveHistoryEntries([]);
+    renderHistoryList();
   });
 
   $("openSoundsTile").addEventListener("click", () => {
@@ -616,7 +834,7 @@
       meta.textContent = [item.channel, item.viewsText].filter(Boolean).join(" · ");
       body.append(ttl, meta);
       card.append(tw, body);
-      card.addEventListener("click", () => downloadYouTubeItem(item.videoId, item.title, 0, card));
+      card.addEventListener("click", () => downloadYouTubeItem(item.videoId, item.title, 0, card, item.thumbnail || ""));
       $("ytGrid").append(card);
     }
     $("ytMoreWrap").classList.toggle("hidden", !state.ytToken);
@@ -634,7 +852,7 @@
     }
   });
 
-  async function downloadYouTubeItem(videoIdOrUrl, title = "", fallbackStart = 0, cardEl = null) {
+  async function downloadYouTubeItem(videoIdOrUrl, title = "", fallbackStart = 0, cardEl = null, thumbUrl = "") {
     $("ytGrid").querySelectorAll(".yt-card").forEach((c) => c.classList.remove("sel"));
     if (cardEl) cardEl.classList.add("sel");
     $("ytCancelBtn").classList.remove("hidden");
@@ -647,6 +865,17 @@
       const file = await fetchLocalFile(res.localUrl, res.filename, res.mimeType);
       state.loadedTitle = res.title || file.name;
       state.sourceCacheFileName = res.cacheFileName || null;
+      const vidId = res.videoId || (String(videoIdOrUrl).length === 11 ? videoIdOrUrl : "");
+      const histThumb = thumbUrl || (vidId ? `https://i.ytimg.com/vi/${vidId}/mqdefault.jpg` : "");
+      state.activeHistoryEntry = {
+        key: vidId ? `yt:${vidId}` : `yt:${videoIdOrUrl}`,
+        source: "YouTube",
+        title: state.loadedTitle,
+        videoId: vidId,
+        url: vidId ? `https://youtu.be/${vidId}` : String(videoIdOrUrl),
+        thumbnail: histThumb,
+      };
+      recordHistoryEntry(state.activeHistoryEntry);
       await loadVisualVideo(file, res.startSec || fallbackStart || 0, false);
       setYtStatus("", 0);
       enterEditor("trim");
@@ -671,6 +900,14 @@
       const file = await fetchLocalFile(res.localUrl, res.filename, res.mimeType);
       state.loadedTitle = res.title || file.name;
       state.sourceCacheFileName = res.cacheFileName || null;
+      state.activeHistoryEntry = {
+        key: `ig:${rawUrl}`,
+        source: "Reel",
+        title: state.loadedTitle,
+        url: rawUrl,
+        thumbnail: "",
+      };
+      recordHistoryEntry(state.activeHistoryEntry);
       await loadVisualVideo(file, 0, false);
       setYtStatus("", 0);
       enterEditor("trim");
@@ -744,6 +981,12 @@
       const res = await nativeCall("pickLocalMedia", ["video/*,image/*"]);
       const file = await fetchLocalFile(res.localUrl, res.filename, res.mimeType);
       state.loadedTitle = file.name.replace(/\.[^.]+$/, "");
+      state.activeHistoryEntry = {
+        key: `local:${file.name}:${file.size}`,
+        source: "Clip",
+        title: state.loadedTitle,
+        thumbnail: "",
+      };
       const mime = (res.mimeType || file.type || "").toLowerCase();
       if (mime.startsWith("video/")) {
         state.sourceCacheFileName = res.cacheFileName || null;
@@ -753,6 +996,7 @@
         state.sourceCacheFileName = null;
         await loadVisualImageOrGif(file);
       }
+      recordHistoryEntry(state.activeHistoryEntry);
       enterEditor(mime.startsWith("video/") ? "trim" : "crop");
     } catch (e) {
       if (e.name !== "AbortError") showToast("File error: " + e.message);
@@ -1103,15 +1347,24 @@
     vid.currentTime = state.vOffset + state.vStart;
     $("vPlayClip").textContent = "⏸ Pause";
     vid.play().then(() => {
-      const tick = () => {
-        state.vPh = Math.max(0, vid.currentTime - state.vOffset);
-        layoutVideoTrack();
+      let lastTick = 0;
+      const tick = (now) => {
+        if (document.hidden || !state.inEditor) { stopPlayback(); return; }
+        if (now - lastTick >= 16.5) {
+          lastTick = now;
+          state.vPh = Math.max(0, vid.currentTime - state.vOffset);
+          layoutVideoTrack();
+        }
         if (state.vStopAt != null && vid.currentTime >= state.vOffset + state.vStopAt) { stopPlayback(); return; }
         if (!vid.paused) vRaf = requestAnimationFrame(tick);
       };
       vRaf = requestAnimationFrame(tick);
     }).catch(() => stopPlayback());
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopPlayback();
+  });
 
   $("vPlayClip").addEventListener("click", toggleVideoClipPlay);
   $("vidPlayer").addEventListener("click", toggleVideoClipPlay);
@@ -1145,9 +1398,14 @@
     state.aStopAt = state.aEnd;
     aud.currentTime = state.aStart;
     aud.play().then(() => {
-      const tick = () => {
-        state.aPh = aud.currentTime;
-        layoutAudioTrack();
+      let lastTick = 0;
+      const tick = (now) => {
+        if (document.hidden || !state.inEditor) { stopPlayback(); return; }
+        if (now - lastTick >= 16.5) {
+          lastTick = now;
+          state.aPh = aud.currentTime;
+          layoutAudioTrack();
+        }
         if (state.aStopAt != null && aud.currentTime >= state.aStopAt) { stopPlayback(); return; }
         if (!aud.paused) aRaf = requestAnimationFrame(tick);
       };
@@ -1413,6 +1671,16 @@
         $("packIn").value.trim(),
         $("authorIn").value.trim(),
       ]);
+      if (state.activeHistoryEntry) {
+        recordHistoryEntry({ ...state.activeHistoryEntry, stickered: true });
+      } else {
+        recordHistoryEntry({
+          key: `clip:${state.loadedTitle || "sticker"}`,
+          source: "Clip",
+          title: state.loadedTitle || "Sound Sticker",
+          stickered: true,
+        });
+      }
     } catch (e) {
       const cancelled = e && e.name === "AbortError";
       setCreateStatus(cancelled ? "Cancelled." : "Error: " + e.message, 0, cancelled ? "" : "err");
@@ -1771,6 +2039,7 @@
   // Boot
   syncWaUi();
   refreshNativeWaStatus();
+  showWhatsNewIfNeeded();
   setInterval(refreshNativeWaStatus, 6000);
   setTimeout(() => checkForUpdates(false), 1400);
   window.AndroidStudio?.notifyStudioReady();

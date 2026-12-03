@@ -101,13 +101,13 @@
               <span class="remix-sub">MyInstants soundboard</span>
             </span>
           </button>
-          <button id="openTrendingTile" class="remix-tile" type="button">
-            <span class="remix-ico yt-ico">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+          <button id="openHistoryTile" class="remix-tile" type="button">
+            <span class="remix-ico accent-ico">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
             </span>
             <span>
-              <strong>Trending YT</strong>
-              <span class="remix-sub">Huh cat, Vine boom…</span>
+              <strong>Recent History</strong>
+              <span class="remix-sub">Played &amp; clipped videos</span>
             </span>
           </button>
         </div>
@@ -156,6 +156,19 @@
         </div>
         <div id="homeMiStatus" class="status">Preview a sound, then tap Use &amp; pick any video or photo!</div>
         <div id="homeMiList" class="sound-list"></div>
+      </div>
+
+      <!-- Recent History View (Played & Sticker-Clipped Videos) -->
+      <div id="homeHistoryWrap" class="results-wrap hidden">
+        <div class="results-hdr">
+          <span class="section-heading">Recent History</span>
+          <div class="row" style="gap:6px">
+            <button id="historyClearBtn" class="sec compact" type="button">Clear</button>
+            <button id="historyBackHomeBtn" class="sec compact" type="button">Close</button>
+          </div>
+        </div>
+        <div id="historyStatus" class="status">Clips you play or convert into stickers appear here.</div>
+        <div id="historyList" class="history-list"></div>
       </div>
     </div>
 
@@ -240,8 +253,8 @@
         <!-- CROP PANEL -->
         <div id="panelCrop" class="hidden">
           <div class="seg full" id="frameSeg">
-            <button type="button" class="on" data-mode="ajustar">Fit</button>
-            <button type="button" data-mode="recortar">Fill 1:1</button>
+            <button type="button" data-mode="ajustar">Fit</button>
+            <button type="button" class="on" data-mode="recortar">Fill 1:1</button>
             <button type="button" data-mode="manual">✂ Manual</button>
           </div>
           <div id="cropMetaBar" class="crop-meta-row hidden">
@@ -371,15 +384,44 @@
     </div>
   </div>
 
-  <!-- CENTERED MIDDLE-OF-SCREEN SENT CONFIRMATION MODAL -->
+  <!-- CENTERED SENT CONFIRMATION MODAL -->
   <div id="sentModalBackdrop" class="center-backdrop hidden">
     <div class="sent-modal" role="dialog" aria-modal="true" aria-labelledby="sentModalTitle">
       <div class="sent-check">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
       </div>
-      <div id="sentModalTitle" class="sent-title">Sent!</div>
-      <div id="sentModalMsg" class="sent-msg">Sticker has been sent to (YOU)</div>
-      <button id="sentModalDoneBtn" class="cta-primary full-btn" type="button">Done</button>
+      <div id="sentModalTitle" class="sent-title">Sent</div>
+      <div id="sentModalMsg" class="sent-msg">Sticker sent to (YOU)</div>
+      <button id="sentModalDoneBtn" class="modal-btn primary full-btn" type="button">Done</button>
+    </div>
+  </div>
+
+  <!-- UPDATE AVAILABLE MODAL -->
+  <div id="updateModalBackdrop" class="center-backdrop hidden">
+    <div class="sent-modal dialog-left" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+      <div class="sent-check">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>
+      </div>
+      <div id="updateModalTitle" class="sent-title">Update available</div>
+      <div id="updateModalSub" class="sent-msg">Verified release ready</div>
+      <ul id="updateNotesList" class="flash-list"></ul>
+      <div id="updateModalBar" class="bar hidden" style="width:100%"><div id="updateModalBarIn"></div></div>
+      <div class="dialog-actions">
+        <button id="updateModalLaterBtn" class="modal-btn secondary" type="button">Later</button>
+        <button id="updateModalNowBtn" class="modal-btn primary" type="button">Update now</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- POST-UPDATE WHAT'S NEW MODAL -->
+  <div id="whatsNewModalBackdrop" class="center-backdrop hidden">
+    <div class="sent-modal dialog-left" role="dialog" aria-modal="true" aria-labelledby="whatsNewTitle">
+      <div class="sent-check">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <div id="whatsNewTitle" class="sent-title">What's new</div>
+      <ul id="whatsNewList" class="flash-list"></ul>
+      <button id="whatsNewDoneBtn" class="modal-btn primary full-btn" type="button">Got it</button>
     </div>
   </div>
 

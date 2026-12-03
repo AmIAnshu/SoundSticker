@@ -179,7 +179,7 @@ class SecurityBreachTest {
         val html = htmlFile.readText()
         assertTrue("index.html must enforce CSP meta header", html.contains("""http-equiv="Content-Security-Policy""""))
         assertTrue("CSP must block object-src", html.contains("object-src 'none'"))
-        assertTrue("index.html must include v1.8.0 UI controls", html.contains("pasteLinkBtn") && html.contains("forwardWaBtn") && html.contains("sendAllToYouBtn") && html.contains("sentModalBackdrop") && html.contains("updateBanner"))
+        assertTrue("index.html must include v1.8.1 UI controls", html.contains("pasteLinkBtn") && html.contains("forwardWaBtn") && html.contains("sendAllToYouBtn") && html.contains("sentModalBackdrop") && html.contains("updateBanner") && html.contains("updateModalBackdrop") && html.contains("whatsNewModalBackdrop") && html.contains("openHistoryTile"))
         assertNotNull(File("src/main/res/xml/network_security_config.xml").takeIf { it.exists() })
 
         val cssFile = File("src/main/assets/studio/studio.css")

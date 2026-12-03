@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +21,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.webkit.WebViewAssetLoader
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.soundsticker.app.providers.InstagramProvider
@@ -126,9 +128,14 @@ class MainActivity : AppCompatActivity() {
             },
             onSetBottomNavVisible = { visible ->
                 bottomNav.visibility = if (visible) View.VISIBLE else View.GONE
+            },
+            onSetAppTheme = { theme ->
+                applyNativeTheme(theme)
             }
         )
 
+        lockRefreshRateTo60Fps()
+        applyNativeTheme("dark")
         scope.launch(Dispatchers.IO) { studioBridge.cleanupOldCache() }
 
         setupStudioWebView()
@@ -141,6 +148,54 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
+    }
+
+    private fun lockRefreshRateTo60Fps() {
+        try {
+            val attrs = window.attributes
+            attrs.preferredRefreshRate = 60f
+            val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+            if (disp != null) {
+                val cur = disp.mode
+                val mode60 = disp.supportedModes
+                    .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight && it.refreshRate <= 60.5f }
+                    .maxByOrNull { it.refreshRate }
+                if (mode60 != null) {
+                    attrs.preferredDisplayModeId = mode60.modeId
+                }
+            }
+            window.attributes = attrs
+        } catch (_: Exception) { /* device doesn't allow display mode override */ }
+    }
+
+    private fun applyNativeTheme(theme: String) {
+        val isLight = theme == "light"
+        val bg = if (isLight) 0xFFFFFFFF.toInt() else 0xFF0B141A.toInt()
+        val activeColor = if (isLight) 0xFF00A884.toInt() else 0xFF25D366.toInt()
+        val inactiveColor = if (isLight) 0xFF54656F.toInt() else 0xFF8696A0.toInt()
+        val indicatorColor = if (isLight) 0xFFE7F8EE.toInt() else 0xFF14262E.toInt()
+
+        val states = arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf(-android.R.attr.state_checked)
+        )
+        val iconAndTextColors = ColorStateList(states, intArrayOf(activeColor, inactiveColor))
+
+        bottomNav.setBackgroundColor(bg)
+        bottomNav.itemIconTintList = iconAndTextColors
+        bottomNav.itemTextColor = iconAndTextColors
+        bottomNav.itemActiveIndicatorColor = ColorStateList.valueOf(indicatorColor)
+        studioWebView.setBackgroundColor(bg)
+
+        @Suppress("DEPRECATION")
+        run {
+            window.statusBarColor = bg
+            window.navigationBarColor = bg
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = isLight
+            isAppearanceLightNavigationBars = isLight
+        }
     }
 
     private fun isPackageInstalled(pkg: String): Boolean = try {

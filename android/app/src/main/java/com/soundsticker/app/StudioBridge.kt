@@ -52,7 +52,8 @@ class StudioBridge(
     private val onAddPackToWhatsApp: (reqId: String, packId: String, packName: String) -> Unit,
     private val onStudioReady: () -> Unit,
     private val onSelectNavTab: (tab: String) -> Unit = {},
-    private val onSetBottomNavVisible: (visible: Boolean) -> Unit = {}
+    private val onSetBottomNavVisible: (visible: Boolean) -> Unit = {},
+    private val onSetAppTheme: (theme: String) -> Unit = {}
 ) {
     companion object {
         const val ASSET_ORIGIN = "https://appassets.androidplatform.net"
@@ -126,6 +127,14 @@ class StudioBridge(
     fun setBottomNavVisible(visible: Boolean) {
         mainHandler.post { onSetBottomNavVisible(visible) }
     }
+
+    @JavascriptInterface
+    fun setAppTheme(theme: String) {
+        mainHandler.post { onSetAppTheme(theme) }
+    }
+
+    @JavascriptInterface
+    fun getAppVersion(): String = BuildConfig.VERSION_NAME
 
     // --- Automatic In-App Updater ---
 
