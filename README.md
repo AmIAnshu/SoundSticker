@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.7.0"><img src="https://img.shields.io/badge/📱_Android_App-v1.7.0-25D366?style=for-the-badge" alt="Download Android App" /></a>
+  <a href="https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.8.0"><img src="https://img.shields.io/badge/📱_Android_App-v1.8.0-25D366?style=for-the-badge" alt="Download Android App" /></a>
   &nbsp;
   <a href="https://github.com/AmIAnshu/SoundSticker/releases/tag/extension-v1.7.0"><img src="https://img.shields.io/badge/💻_Browser_Extension-v1.7.0-1F6FEB?style=for-the-badge" alt="Download Browser Extension" /></a>
   &nbsp;
@@ -35,10 +35,10 @@
 
 Requires **Android 8.0+**. No second phone or WhatsApp Web needed.
 
-1. **Install** — Download [`SoundSticker-v1.7.0-android.apk`](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.7.0) and tap to install *(allow **Install unknown apps** if asked)*.
-2. **Link WhatsApp once** — Open SoundSticker → tap **`🔊 Link WA`** → pick your country code *(defaults to `🇮🇳 +91`)* → enter your number → **Get 8-Digit Code**.
+1. **Install** — Download [`SoundSticker-v1.8.0-android.apk`](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.8.0) and tap to install *(allow **Install unknown apps** if asked — future updates install automatically inside the app!)*.
+2. **Link WhatsApp once** — Open SoundSticker → tap **`Link WA`** → pick your country code *(defaults to `🇮🇳 +91`)* → enter your number → **Get 8-Digit Code**.
 3. **Approve in WhatsApp** — Tap **Copy Code & Open WhatsApp** → open **⋮ → Linked devices → Link a device → Link with phone number instead** → paste the code.
-4. **Create & Send** — Paste a YouTube / Instagram Reel link *(or pick a file)* → trim & crop → tap **⚡ Create Sticker** → **🔊 Send Audio Sticker**.
+4. **Create & Send** — Tap **Paste** on a YouTube / Instagram Reel link *(or pick a Video/Photo/GIF)* → trim & crop → tap **⚡ Create Sticker** → send to Self Chat, forward in WhatsApp, or **Save to My Stickers** for bulk **`Send all to you`**.
 
 > **Tip:** Send stickers to **You (Self Chat)** first — tap them in WhatsApp to hear the sound, star them to Favorites, or forward them to any chat!
 
@@ -69,7 +69,7 @@ Works on **Chrome 111+**, **Brave**, **Edge**, **Opera**, **Vivaldi**, and **Arc
 <details>
 <summary><strong>❓ Troubleshooting &amp; Updating</strong></summary>
 
-- **Updating without losing your linked WhatsApp session:** Install the new APK directly over the existing app *(do **not** uninstall first)*, or run `adb install -r SoundSticker-v1.7.0-android.apk`. *(Only needed to uninstall once if upgrading from legacy debug `v1.5.0`.)*
+- **Updating without losing your linked WhatsApp session:** From **v1.8.0+**, SoundSticker checks for new `android-v*` releases automatically and installs updates right inside the app (verifying our RSA-4096 release certificate before opening the installer). You can also install over your existing app via `adb install -r SoundSticker-v1.8.0-android.apk` — never uninstall first! *(Only needed to uninstall once if upgrading from legacy debug `v1.5.0`.)*
 - **Pairing code didn't finish linking:** Keep SoundSticker running in the background while entering the 8-digit code in WhatsApp (don't swipe it from Recents).
 - **Sticker plays silently on a friend's phone:** Make sure you sent it via **`🔊 Send Audio Sticker`** (not a standard silent sticker pack) and that the recipient has an up-to-date WhatsApp version.
 - **Optional local `yt-dlp` fallback (Desktop):** Direct YouTube & Reels loading works out of the box. For age-restricted or very long desktop YouTube videos, you can optionally run `npm run helper`.
@@ -83,7 +83,7 @@ Works on **Chrome 111+**, **Brave**, **Edge**, **Opera**, **Vivaldi**, and **Arc
 - **Signed & Hardened Android Release:** R8-shrunk, non-debuggable (`debuggable=false`), signed with a dedicated **RSA-4096** release key (APK Signature v2 + v3), zero dangerous runtime permissions.
 - **Hardware-Backed Encryption:** WhatsApp Signal/Noise keys in `soundsticker_wa.db` are encrypted at rest with **AndroidKeyStore AES-256-GCM** (`allowBackup=false`).
 - **Strict Network & WebView Isolation:** Origin-locked WebView + strict CSP, HTTPS-only CDN allowlists (`*.googlevideo.com`, `*.cdninstagram.com`, `*.fbcdn.net`, `www.myinstants.com`, `*.whatsapp.net`), per-hop redirect SSRF validation, `80 MB` download cap, and PII-redacted logs.
-- **66 Automated Tests:** `37` JS/Instagram/live-breach tests + `29` Android `:app` & `:wa-core` security/unit tests.
+- **70 Automated Tests:** `37` JS/Instagram/live-breach tests + `33` Android `:app` & `:wa-core` security/unit tests.
 
 </details>
 

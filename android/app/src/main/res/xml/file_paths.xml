@@ -2,5 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="shared_media" path="shares/" />
     <cache-path name="cached_media" path="media/" />
+    <cache-path name="apk_updates" path="updates/" />
     <files-path name="saved_stickers" path="stickers/" />
 </paths>

@@ -10,24 +10,25 @@ Native Android app to create and send **real tap-to-play 🔊 WhatsApp Audio Sti
 | --- | --- |
 | **Pure-Kotlin WhatsApp Engine (`:wa-core`)** | Links once via an **8-digit phone pairing code** on the same phone (country picker defaulting to `🇮🇳 +91 India`, zero WebView) and stays paired across app restarts in AndroidKeyStore-encrypted SQLite (`soundsticker_wa.db`). |
 | **Real Tap-to-Play 🔊 Audio Stickers** | Uploads encrypted `.webp` (`/mms/sticker/`) and `.ogg` Opus (`/mms/audio/`) directly to WhatsApp Media servers and sends the exact `134 (FutureProofMessage) → 1 (Message) → 26 (StickerMessage + 26: AudioMessage)` Signal-encrypted protobuf. |
+| **Focused Studio UI + Dark/Light Theme** | Clean Home hub with 1-tap **Paste**, focused Trim / Crop / Sound editor, **Save to My Stickers (Send Later)** + bulk **Send all to you**, **Share & Forward in WhatsApp**, and centered sent confirmation. |
+| **Automatic In-App Updater (`AppUpdater.kt`)** | Checks GitHub `android-v*` releases, downloads over strict SSRF-validated HTTPS (`30 MB` cap), verifies RSA-4096 signing certificate SHA-256 against the installed app, and launches the installer cleanly in-place. |
 | **Smooth 30 FPS Encoding** | Uses WhatsApp's full **1 MB** Audio Sticker budget (`960 KB` max), hardware-accelerated sequential playback capture at `30 fps`, and 3-point adaptive quality selection (`384px → 128px`). |
 | **YouTube Search & Share Intent** | Search Videos, `< 4 min`, and Shorts with autocomplete & Load More, paste any YouTube link, or tap **Share → SoundSticker** from the YouTube app. |
 | **Instagram Reels & Video Posts** | Paste any public Instagram Reel, Video Post, IGTV, or `/share/reel/` link right into the main box (no login needed), or tap **Share → SoundSticker** from the Instagram app to load directly into the trimmer. |
-| **📁 From Device Picker** | Pick any downloaded video, screen recording, GIF, photo, or audio file straight from your phone. |
+| **📁 Gallery & File Picker** | One-tap picker for any downloaded video, screen recording, GIF, photo, or MP3/audio file straight from your phone (`80 MB` download / `100 MB` local cap). |
 | **Meme Soundboard** | Preview trending MyInstants meme sounds and attach them to any video, GIF, or photo. |
-| **Touch Trimmer & Manual Crop** | Drag thumb handles (`3s` / `5s` / `8s` / `10s` presets) and pan/resize a `1:1` or freeform crop box with live preview. |
-| **Extra Export Tools** | Losslessly trim & **🎬 Share Clip w/ Sound** (MP4), **💾 Save to Gallery** (`Movies/SoundSticker/`), **📤 Share `.webp`**, and manage saved stickers in **My Stickers**. |
+| **Extra Export Tools** | Losslessly trim & **🎬 Share MP4**, **💾 Save to Gallery** (`Movies/SoundSticker/`), and **📤 Share `.webp`**. |
 
 ---
 
 ## Install APK on Android (8.0+)
 
-1. Download `SoundSticker-v1.7.0-android.apk` from the [Android GitHub Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.7.0).
-2. Tap the APK on your phone to install *(enable **Install unknown apps** if prompted)*.
+1. Download `SoundSticker-v1.8.0-android.apk` from the [Android GitHub Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.8.0).
+2. Tap the APK on your phone to install *(enable **Install unknown apps** if prompted — future updates notify and install automatically inside the app!)*.
 3. Or install/update via USB (preserves your linked WhatsApp session & saved stickers on v1.6.0+):
 
 ```bash
-adb install -r SoundSticker-v1.7.0-android.apk
+adb install -r SoundSticker-v1.8.0-android.apk
 ```
 
 > **Upgrading from v1.5.0 (debug-signed) to v1.6.0+ (release-signed)?** Uninstall the old v1.5.0 APK once before installing v1.7.0 because v1.6.0+ uses a proper RSA-4096 release signing certificate. All updates from `v1.6.0+` install directly in-place without uninstalling.
@@ -56,7 +57,7 @@ android/
 │   │   ├── StickerContentProvider.kt     # Optional WhatsApp silent sticker tray pack provider
 │   │   ├── media/MediaTrimmer.kt         # Fast lossless MediaExtractor + MediaMuxer MP4 trimmer
 │   │   ├── security/SecurityValidators.kt# Strict URL/SSRF/magic-byte/path validators
-│   │   └── providers/                    # YouTubeProvider, InstagramProvider, MyInstantsProvider, StickerStorage
+│   │   └── providers/                    # YouTubeProvider, InstagramProvider, MyInstantsProvider, AppUpdater, StickerStorage
 │   └── src/main/assets/studio/           # Mobile UI + 30fps WebP/Opus converter (convert.js, studio.js)
 └── wa-core/                              # Pure-Kotlin WhatsApp Multi-Device Audio Sticker library
     └── src/main/java/space/pitchstone/tether/

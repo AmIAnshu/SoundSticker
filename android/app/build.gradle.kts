@@ -28,10 +28,14 @@ android {
         applicationId = "com.soundsticker.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.7.0"
+        versionCode = 6
+        versionName = "1.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     signingConfigs {

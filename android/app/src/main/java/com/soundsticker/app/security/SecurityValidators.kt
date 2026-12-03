@@ -37,6 +37,9 @@ object SecurityValidators {
     private val GOOGLEVIDEO_HOST_RE = Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)*\\.googlevideo\\.com$")
     private val IG_MEDIA_HOST_RE = Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)*\\.(cdninstagram\\.com|fbcdn\\.net)$")
     private val IG_PAGE_HOSTS = setOf("instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am", "www.instagr.am")
+    private val UPDATE_CDN_HOSTS = setOf("objects.githubusercontent.com", "release-assets.githubusercontent.com")
+    private const val UPDATE_RELEASE_DOWNLOAD_PREFIX = "/AmIAnshu/SoundSticker/releases/download/"
+    const val MAX_UPDATE_APK_BYTES = 30L * 1024L * 1024L
 
     /** Only our local appassets Studio entry page may ever be navigated to inside the privileged WebView. */
     fun isAllowedWebViewNavigation(url: String?): Boolean {
@@ -157,6 +160,37 @@ object SecurityValidators {
             bytes[10] == 'B'.code.toByte() &&
             bytes[11] == 'P'.code.toByte()
     }
+
+    /** Strictly validates GitHub Release APK download & CDN redirect URLs against SSRF or third-party spoofing. */
+    fun isAllowedUpdateApkUrl(url: String?): Boolean {
+        if (url.isNullOrBlank() || url.length > 2048) return false
+        return try {
+            val uri = URI(url)
+            val scheme = uri.scheme?.lowercase() ?: return false
+            val host = uri.host?.lowercase() ?: return false
+            if (scheme != "https" || uri.userInfo != null) return false
+            if (uri.port != -1 && uri.port != 443) return false
+            val path = uri.path ?: ""
+            when {
+                host == "github.com" ->
+                    path.startsWith(UPDATE_RELEASE_DOWNLOAD_PREFIX) &&
+                        !path.contains("..") &&
+                        path.lowercase().endsWith(".apk")
+                host in UPDATE_CDN_HOSTS -> true
+                else -> false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Verifies APK ZIP container local-file magic bytes (`PK\x03\x04`). */
+    fun isValidApkMagic(bytes: ByteArray): Boolean =
+        bytes.size >= 4 &&
+            bytes[0] == 0x50.toByte() &&
+            bytes[1] == 0x4B.toByte() &&
+            bytes[2] == 0x03.toByte() &&
+            bytes[3] == 0x04.toByte()
 
     /** Verifies OggS magic header and safe byte range. */
     fun isValidOggBytes(bytes: ByteArray, maxBytes: Int = MAX_AUDIO_BYTES): Boolean {

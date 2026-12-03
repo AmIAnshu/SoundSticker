@@ -1,4 +1,4 @@
-// SoundSticker Android — 100% Zero-Login Sticker & Meme Clip Studio Controller.
+// SoundSticker Android Studio v1.8.0 — Focused Mobile Studio, Bulk Send & Verified Auto-Updater.
 (() => {
   const WAAS = (window.WAAS = window.WAAS || {});
   const $ = (id) => document.getElementById(id);
@@ -73,28 +73,25 @@
 
   // ============================================================ App State
   const state = {
-    sourceTab: "youtube",
+    inEditor: false,
+    editorTool: "trim",
     ytFilter: "all",
     ytItems: [],
     ytSeen: new Set(),
     ytToken: null,
-    ytCollapsed: false,
+    homeMode: "default", // "default" | "search" | "sounds"
     loadedTitle: "",
     sourceCacheFileName: null,
-    // Visual & optional Audio
     visualKind: null, // "video" | "image" | "gif"
     visualFile: null,
     visualUrl: null,
     gifDuration: 0,
     audioFile: null,
     audioSeparate: false,
-    // Trimmer ranges
     vDur: 0, vOffset: 0, vStart: 0, vEnd: 0, vPh: 0, vStopAt: null,
-    aDur: 0, aStart: 0, aEnd: 0, aPh: 0, aStopAt: null, aPeaks: null, aPeakMax: 1, aUrl: null,
-    // Framing & Manual Crop
+    aDur: 0, aStart: 0, aEnd: 0, aPh: 0, aPeaks: null, aPeakMax: 1, aUrl: null, aStopAt: null,
     mode: "ajustar",
     crop: { vw: 0, vh: 0, x: 0, y: 0, w: 0, h: 0, lock: true, hasFrame: false, mediaKey: "" },
-    // Creation
     creating: false,
     createAbort: null,
     result: null,
@@ -102,7 +99,51 @@
     waConnected: false,
     waPhone: null,
     waState: "unlinked",
+    updateInfo: null,
+    updatingApk: false,
   };
+
+  // ============================================================ Toast & Centered Sent Modal
+  let toastTimer = null;
+  function showToast(msg) {
+    const bar = $("toastBar");
+    bar.textContent = msg;
+    bar.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => bar.classList.add("hidden"), 2500);
+  }
+
+  function showSentPopup(recipientName, count = 1) {
+    if (recipientName === "YOU") {
+      $("sentModalMsg").textContent = count > 1
+        ? `${count} Stickers have been sent to (YOU)`
+        : "Sticker has been sent to (YOU)";
+    } else {
+      $("sentModalMsg").textContent = count > 1
+        ? `${count} Stickers have been sent to ${recipientName}`
+        : `Sticker has been sent to ${recipientName}`;
+    }
+    $("sentModalBackdrop").classList.remove("hidden");
+  }
+
+  $("sentModalDoneBtn").addEventListener("click", () => $("sentModalBackdrop").classList.add("hidden"));
+  $("sentModalBackdrop").addEventListener("click", (ev) => {
+    if (ev.target === $("sentModalBackdrop")) $("sentModalBackdrop").classList.add("hidden");
+  });
+
+  // ============================================================ Dark / Light Theme Toggle
+  function applyTheme(theme) {
+    const t = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", t);
+    localStorage.setItem("ss_theme", t);
+  }
+  applyTheme(localStorage.getItem("ss_theme") || "dark");
+  $("themeToggleBtn").addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme");
+    const next = cur === "light" ? "dark" : "light";
+    applyTheme(next);
+    showToast(next === "light" ? "Light theme enabled" : "WhatsApp Dark theme enabled");
+  });
 
   // Restore Pack/Author metadata & phone
   $("packIn").value = localStorage.getItem("ss_pack") || "";
@@ -112,17 +153,105 @@
   $("authorIn").addEventListener("change", () => localStorage.setItem("ss_author", $("authorIn").value));
   $("waPhoneIn").addEventListener("change", () => localStorage.setItem("ss_phone", $("waPhoneIn").value));
 
+  // ============================================================ Automatic In-App Updater
+  let dismissedUpdateTag = sessionStorage.getItem("ss_dismissed_update") || "";
+
+  async function checkForUpdates(manual = false) {
+    if (manual) {
+      $("checkUpdateBtn").textContent = "Checking…";
+      $("checkUpdateBtn").disabled = true;
+    }
+    try {
+      const res = await nativeCall("checkAppUpdate");
+      state.updateInfo = res;
+      if (res.hasUpdate && res.downloadUrl) {
+        if (manual || res.tagName !== dismissedUpdateTag) {
+          $("updateTitle").textContent = `Update v${res.latestVersion} available`;
+          $("updateSub").textContent = res.apkSizeBytes
+            ? `Verified SoundSticker APK · ${fmtB(res.apkSizeBytes)}`
+            : "Verified SoundSticker APK ready";
+          $("updateBanner").classList.remove("hidden");
+        }
+      } else if (manual) {
+        showToast(`You're on the latest version (v${res.currentVersion})`);
+      }
+    } catch (e) {
+      if (manual) showToast("Update check failed: " + e.message);
+    } finally {
+      if (manual) {
+        $("checkUpdateBtn").textContent = "Check updates";
+        $("checkUpdateBtn").disabled = false;
+      }
+    }
+  }
+
+  onNativeEvent("updateProgress", (d) => {
+    const pct = Math.max(0, Math.min(100, Number(d.pct) || 0));
+    $("updateBar").classList.remove("hidden");
+    $("updateBarIn").style.width = pct + "%";
+    $("updateSub").textContent = pct < 100
+      ? `Downloading verified APK… ${pct}%`
+      : "Verifying signature & launching installer…";
+  });
+
+  $("updateDismissBtn").addEventListener("click", () => {
+    $("updateBanner").classList.add("hidden");
+    if (state.updateInfo?.tagName) {
+      dismissedUpdateTag = state.updateInfo.tagName;
+      sessionStorage.setItem("ss_dismissed_update", dismissedUpdateTag);
+    }
+  });
+
+  $("updateNowBtn").addEventListener("click", async () => {
+    if (state.updatingApk || !state.updateInfo?.downloadUrl) return;
+    state.updatingApk = true;
+    $("updateNowBtn").disabled = true;
+    $("updateNowBtn").textContent = "Downloading…";
+    $("updateBar").classList.remove("hidden");
+    $("updateBarIn").style.width = "5%";
+    try {
+      const res = await nativeCall("downloadAndInstallUpdate", [state.updateInfo.downloadUrl]);
+      if (res.status === "permission_required") {
+        $("updateSub").textContent = "Enable 'Install unknown apps' for SoundSticker, then tap Update Now again.";
+        showToast("Allow 'Install unknown apps' in Settings to finish updating.");
+      } else {
+        $("updateSub").textContent = "Installer opened — tap Update to keep your chats & stickers!";
+      }
+    } catch (e) {
+      $("updateSub").textContent = "Update failed: " + e.message;
+      showToast("Update error: " + e.message);
+    } finally {
+      state.updatingApk = false;
+      $("updateNowBtn").disabled = false;
+      $("updateNowBtn").textContent = "Update Now";
+    }
+  });
+
+  $("checkUpdateBtn").addEventListener("click", () => checkForUpdates(true));
+
   // ============================================================ Native Pure-Kotlin WhatsApp Audio Bridge
   let waPollTimer = null;
 
   function syncWaUi() {
     const conn = state.waConnected;
     $("waStatusPill").className = "wa-pill" + (conn ? " ok" : "");
-    $("waStatusPill").textContent = conn ? "● WA Audio" : (state.waState === "connecting" ? "⏳ Connecting…" : "🔊 Link WA");
+    $("waPillText").textContent = conn
+      ? "WA Ready"
+      : (state.waState === "connecting" ? "Linking…" : "Link WA");
+
     $("sendAudioWaBtn").textContent = conn
       ? "🔊 Send Audio Sticker to You (Self Chat)"
       : "🔊 Link WhatsApp & Send Audio Sticker";
-    $("waTargetRow").classList.toggle("hidden", !conn);
+
+    if (conn) {
+      const masked = state.waPhone ? `+${state.waPhone}` : "WhatsApp";
+      $("waNudgeText").textContent = `Linked (${masked}) · Ready for Self Chat & forwarding`;
+      $("waNudgeBar").querySelector(".wa-nudge-cta").textContent = "Manage ›";
+    } else {
+      $("waNudgeText").textContent = "Link WhatsApp once (🇮🇳 +91) to send Audio Stickers";
+      $("waNudgeBar").querySelector(".wa-nudge-cta").textContent = "Setup ›";
+    }
+
     $("waModalUnlinked").classList.toggle("hidden", conn);
     $("waModalConnected").classList.toggle("hidden", !conn);
     if (conn && state.waPhone) {
@@ -141,6 +270,8 @@
       if (res.pairingCode && !state.waConnected) {
         $("waCodeText").textContent = res.pairingCode;
         $("waCodeBox").classList.remove("hidden");
+        $("waStep2").classList.add("on");
+        $("waStep3").classList.add("on");
         $("waModalStatus").textContent = "Waiting for confirmation in WhatsApp…";
         $("waModalStatus").className = "status";
       } else if (state.waConnected && !wasConnected && !$("waModal").classList.contains("hidden")) {
@@ -169,10 +300,10 @@
   }
 
   $("waStatusPill").addEventListener("click", openWaModal);
+  $("waNudgeBar").addEventListener("click", openWaModal);
   $("waModalClose").addEventListener("click", closeWaModal);
   $("waModal").addEventListener("click", (ev) => { if (ev.target === $("waModal")) closeWaModal(); });
 
-  // Restore saved country code (default India +91) and local phone number
   (() => {
     const savedCc = localStorage.getItem("ss_cc");
     if (savedCc !== null && $("waCountryCode")) {
@@ -189,16 +320,9 @@
     let digits = trimmed.replace(/\D/g, "");
     if (!digits) return "";
     const cc = String(countryCode || "").replace(/\D/g, "");
-    if (hasExplicitPlus || !cc) {
-      return digits.replace(/^0+/, "");
-    }
-    // Strip national leading 0s (e.g. 09876543210 -> 9876543210)
+    if (hasExplicitPlus || !cc) return digits.replace(/^0+/, "");
     digits = digits.replace(/^0+/, "");
-    // Avoid double-prefixing if user already pasted full code + number (e.g. 919876543210 with +91 selected),
-    // while keeping 10-digit local numbers that start with "91" (e.g. 9123456789 -> 919123456789).
-    if (digits.startsWith(cc) && digits.length >= 11 && digits.length >= cc.length + 9) {
-      return digits;
-    }
+    if (digits.startsWith(cc) && digits.length >= 11 && digits.length >= cc.length + 9) return digits;
     return cc + digits;
   }
 
@@ -223,12 +347,14 @@
     localStorage.setItem("ss_phone_local", rawPhone);
     $("waGetCodeBtn").disabled = true;
     $("waCodeBox").classList.add("hidden");
+    $("waStep2").classList.add("on");
     $("waModalStatus").textContent = `Connecting (+${phone}) & generating 8-digit code…`;
     $("waModalStatus").className = "status";
     try {
       const res = await nativeCall("requestWaPairingCode", [phone]);
       $("waCodeText").textContent = res.code;
       $("waCodeBox").classList.remove("hidden");
+      $("waStep3").classList.add("on");
       window.AndroidStudio?.copyToClipboard(res.code.replace("-", ""));
       $("waModalStatus").textContent = "✓ Code copied! Paste it in WhatsApp → Linked Devices → Link with phone number.";
       $("waModalStatus").className = "status ok";
@@ -257,6 +383,8 @@
       state.waPhone = null;
       state.waState = "unlinked";
       $("waCodeBox").classList.add("hidden");
+      $("waStep2").classList.remove("on");
+      $("waStep3").classList.remove("on");
       syncWaUi();
       $("waModalStatus").textContent = "Unlinked from WhatsApp.";
       $("waModalStatus").className = "status";
@@ -265,48 +393,90 @@
     }
   });
 
-  // ============================================================ Official Add to WhatsApp Tray (Zero Login)
-  async function triggerAddPackToWhatsApp(statusEl, btnEl) {
-    if (btnEl) btnEl.disabled = true;
-    try {
-      const res = await nativeCall("addPackToWhatsApp", [$("packIn").value.trim(), $("authorIn").value.trim()]);
-      if (statusEl) {
-        statusEl.textContent = "✓ " + (res.message || "Added to WhatsApp Sticker Tray!");
-        statusEl.className = "status ok";
-      }
-    } catch (e) {
-      if (e.name !== "AbortError" && statusEl) {
-        statusEl.textContent = e.message;
-        statusEl.className = "status err";
-      }
-    } finally {
-      if (btnEl) btnEl.disabled = false;
+  // ============================================================ Home Hub & Navigation State
+  function setHomeMode(mode) {
+    state.homeMode = mode;
+    $("homeQuickArea").classList.toggle("hidden", mode !== "default");
+    $("ytResultsWrap").classList.toggle("hidden", mode !== "search");
+    $("homeSoundsWrap").classList.toggle("hidden", mode !== "sounds");
+    $("ytFilters").classList.toggle("hidden", mode !== "search");
+    if (mode === "default") {
+      $("ytStatus").classList.add("hidden");
     }
   }
 
-  $("addToWaBtn").addEventListener("click", () => triggerAddPackToWhatsApp($("createStatus"), $("addToWaBtn")));
-  $("libAddWaBtn").addEventListener("click", () => triggerAddPackToWhatsApp($("libStatus"), $("libAddWaBtn")));
-
-  // ============================================================ Source Tabs
-  function setSourceTab(tab) {
-    state.sourceTab = tab;
-    $("sourceTabs").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.src === tab));
-    $("viewYoutube").classList.toggle("hidden", tab !== "youtube");
-    $("viewDevice").classList.toggle("hidden", tab !== "device");
-    $("viewSounds").classList.toggle("hidden", tab !== "sounds");
-    if (tab === "sounds" && !$("miList").childNodes.length) doMyInstantsSearch();
+  function enterEditor(tool = "trim") {
+    state.inEditor = true;
+    $("mainAppBar").classList.add("hidden");
+    $("updateBanner").classList.add("hidden");
+    $("homeHub").classList.add("hidden");
+    $("editorShell").classList.remove("hidden");
+    window.AndroidStudio?.setBottomNavVisible(false);
+    $("editorClipTitle").textContent = state.loadedTitle || "Sticker Clip";
+    setEditorTool(tool);
   }
-  $("sourceTabs").addEventListener("click", (ev) => {
-    const btn = ev.target.closest("button[data-src]");
-    if (btn) setSourceTab(btn.dataset.src);
-  });
-  $("quickDeviceBtn").addEventListener("click", () => {
-    setSourceTab("device");
-    $("pickVideoBtn").click();
+
+  function exitEditor() {
+    stopPlayback();
+    state.inEditor = false;
+    $("editorShell").classList.add("hidden");
+    $("homeHub").classList.remove("hidden");
+    $("mainAppBar").classList.remove("hidden");
+    if (state.updateInfo?.hasUpdate && state.updateInfo.tagName !== dismissedUpdateTag) {
+      $("updateBanner").classList.remove("hidden");
+    }
+    window.AndroidStudio?.setBottomNavVisible(true);
+  }
+
+  $("editorBackBtn").addEventListener("click", exitEditor);
+  $("editorChangeBtn").addEventListener("click", () => {
+    exitEditor();
+    setHomeMode("default");
   });
 
-  // ============================================================ YouTube Search, Autocomplete & Direct Download
+  function updateStageForTool() {
+    const showManualCrop = state.editorTool === "crop" && state.mode === "manual";
+    $("cropStageWrap").classList.toggle("hidden", !showManualCrop);
+    $("cropMetaBar").classList.toggle("hidden", !showManualCrop);
+    $("vidPlayer").classList.toggle("hidden", showManualCrop || state.visualKind !== "video");
+    $("imgPreview").classList.toggle("hidden", showManualCrop || state.visualKind === "video");
+    if (showManualCrop && state.visualFile) {
+      syncCropFrame(state.visualFile.name + "|" + state.visualFile.size, false);
+    }
+  }
+
+  function setEditorTool(tool) {
+    state.editorTool = tool;
+    $("editorToolTabs").querySelectorAll("button[data-tool]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tool === tool);
+    });
+    $("panelTrim").classList.toggle("hidden", tool !== "trim");
+    $("panelCrop").classList.toggle("hidden", tool !== "crop");
+    $("panelSound").classList.toggle("hidden", tool !== "sound");
+    updateStageForTool();
+    if (tool === "sound") {
+      if (state.audioSeparate) layoutAudioTrack();
+      if (!$("miList").childNodes.length) doMyInstantsSearch(false);
+    }
+  }
+
+  $("editorToolTabs").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-tool]");
+    if (btn) setEditorTool(btn.dataset.tool);
+  });
+
+  $("packMetaBtn").addEventListener("click", () => {
+    $("packMetaRow").classList.toggle("hidden");
+  });
+
+  // ============================================================ Home Paste, Search & Gallery
   function setYtStatus(msg, frac = 0, cls = "") {
+    if (!msg) {
+      $("ytStatus").classList.add("hidden");
+      $("ytBar").classList.add("hidden");
+      return;
+    }
+    $("ytStatus").classList.remove("hidden");
     $("ytStatus").textContent = msg;
     $("ytStatus").className = "status" + (cls ? " " + cls : "");
     if (frac > 0) {
@@ -318,36 +488,6 @@
     }
   }
 
-  function updateYtCollapse() {
-    const has = state.ytItems.length > 0;
-    $("quickDeviceBtn").classList.toggle("hidden", has || !!state.visualFile);
-    if (!has) {
-      $("ytCollapsed").classList.add("hidden");
-      $("ytResultsWrap").classList.add("hidden");
-      return;
-    }
-    if (state.ytCollapsed && state.visualFile) {
-      $("ytCollapsedTitle").textContent = "✓ " + state.loadedTitle;
-      $("ytToggleResults").textContent = `Results (${state.ytItems.length}) ▾`;
-      $("ytCollapsed").classList.remove("hidden");
-      $("ytResultsWrap").classList.add("hidden");
-    } else {
-      if (state.visualFile) {
-        $("ytCollapsedTitle").textContent = "✓ " + state.loadedTitle;
-        $("ytToggleResults").textContent = "Hide ▴";
-        $("ytCollapsed").classList.remove("hidden");
-      } else {
-        $("ytCollapsed").classList.add("hidden");
-      }
-      $("ytResultsWrap").classList.remove("hidden");
-    }
-  }
-
-  $("ytToggleResults").addEventListener("click", () => {
-    state.ytCollapsed = !state.ytCollapsed;
-    updateYtCollapse();
-  });
-
   let acTimer = null;
   function hideAc() {
     clearTimeout(acTimer);
@@ -355,9 +495,14 @@
     $("acMenu").textContent = "";
   }
 
+  function updateSearchBtnLabel() {
+    const v = $("ytInput").value.trim();
+    $("ytSearchBtn").textContent = looksLikeIgUrl(v) ? "Load Reel" : looksLikeYtUrl(v) ? "Load" : "Go";
+  }
+
   $("ytInput").addEventListener("input", () => {
     const v = $("ytInput").value.trim();
-    $("ytSearchBtn").textContent = looksLikeIgUrl(v) ? "Load Reel" : looksLikeYtUrl(v) ? "Load" : "Search";
+    updateSearchBtnLabel();
     clearTimeout(acTimer);
     if (v.length < 2 || looksLikeYtUrl(v) || looksLikeIgUrl(v)) { hideAc(); return; }
     acTimer = setTimeout(async () => {
@@ -374,6 +519,7 @@
           b.addEventListener("pointerdown", (e) => {
             e.preventDefault();
             $("ytInput").value = s;
+            updateSearchBtnLabel();
             hideAc();
             doYouTubeSearchOrLoad();
           });
@@ -388,19 +534,50 @@
     if (e.key === "Enter") { e.preventDefault(); hideAc(); doYouTubeSearchOrLoad(); }
   });
 
+  $("pasteLinkBtn").addEventListener("click", async () => {
+    try {
+      const res = await nativeCall("readClipboardText");
+      const text = (res.text || "").trim();
+      if (!text) {
+        showToast("Clipboard is empty — copy a YT or Reel link first");
+        return;
+      }
+      $("ytInput").value = text;
+      updateSearchBtnLabel();
+      hideAc();
+      if (looksLikeIgUrl(text) || looksLikeYtUrl(text)) {
+        doYouTubeSearchOrLoad();
+      } else {
+        showToast("Pasted! Tap Go to search YouTube.");
+      }
+    } catch {
+      $("ytInput").focus();
+      showToast("Tap inside box and press Paste");
+    }
+  });
+
   $("ytFilters").addEventListener("click", (ev) => {
     const btn = ev.target.closest("button[data-filter]");
     if (!btn) return;
     state.ytFilter = btn.dataset.filter;
     $("ytFilters").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === btn));
-    if ($("ytInput").value.trim() && !looksLikeYtUrl($("ytInput").value.trim()) && !looksLikeIgUrl($("ytInput").value.trim())) doYouTubeSearchOrLoad();
+    if ($("ytInput").value.trim() && !looksLikeYtUrl($("ytInput").value.trim()) && !looksLikeIgUrl($("ytInput").value.trim())) {
+      doYouTubeSearchOrLoad();
+    }
   });
 
-  $("ytStarters").addEventListener("click", (ev) => {
-    const btn = ev.target.closest("button[data-q]");
-    if (!btn) return;
-    $("ytInput").value = btn.dataset.q;
+  $("ytBackHomeBtn").addEventListener("click", () => setHomeMode("default"));
+  $("soundsBackHomeBtn").addEventListener("click", () => setHomeMode("default"));
+
+  $("openTrendingTile").addEventListener("click", () => {
+    $("ytInput").value = "meme";
+    updateSearchBtnLabel();
     doYouTubeSearchOrLoad();
+  });
+
+  $("openSoundsTile").addEventListener("click", () => {
+    setHomeMode("sounds");
+    if (!$("homeMiList").childNodes.length) doMyInstantsSearch(true);
   });
 
   function renderYtCards(items, replace) {
@@ -443,9 +620,7 @@
       $("ytGrid").append(card);
     }
     $("ytMoreWrap").classList.toggle("hidden", !state.ytToken);
-    $("ytStarters").classList.toggle("hidden", state.ytItems.length > 0);
-    state.ytCollapsed = false;
-    updateYtCollapse();
+    setHomeMode("search");
   }
 
   onNativeEvent("downloadStatus", (d) => setYtStatus(d.message || "Preparing…", 0.08));
@@ -473,10 +648,8 @@
       state.loadedTitle = res.title || file.name;
       state.sourceCacheFileName = res.cacheFileName || null;
       await loadVisualVideo(file, res.startSec || fallbackStart || 0, false);
-      state.ytCollapsed = true;
-      updateYtCollapse();
-      setYtStatus("✓ Loaded! Trim your clip below and tap Create Sticker.", 0, "ok");
-      $("secTrim").scrollIntoView({ behavior: "smooth", block: "start" });
+      setYtStatus("", 0);
+      enterEditor("trim");
     } catch (e) {
       const cancelled = e && e.name === "AbortError";
       setYtStatus(cancelled ? "Download cancelled." : "Load error: " + e.message, 0, cancelled ? "" : "err");
@@ -499,10 +672,8 @@
       state.loadedTitle = res.title || file.name;
       state.sourceCacheFileName = res.cacheFileName || null;
       await loadVisualVideo(file, 0, false);
-      state.ytCollapsed = true;
-      updateYtCollapse();
-      setYtStatus("✓ Instagram Reel loaded! Trim your clip below and tap Create Sticker.", 0, "ok");
-      $("secTrim").scrollIntoView({ behavior: "smooth", block: "start" });
+      setYtStatus("", 0);
+      enterEditor("trim");
     } catch (e) {
       const cancelled = e && e.name === "AbortError";
       setYtStatus(cancelled ? "Download cancelled." : "Instagram error: " + e.message, 0, cancelled ? "" : "err");
@@ -516,7 +687,10 @@
 
   async function doYouTubeSearchOrLoad() {
     const raw = $("ytInput").value.trim();
-    if (!raw) return;
+    if (!raw) {
+      showToast("Paste a link or enter a search term");
+      return;
+    }
     hideAc();
     if (looksLikeIgUrl(raw)) {
       await downloadInstagramUrl(raw);
@@ -535,12 +709,10 @@
       renderYtCards(res.items || [], true);
       const vC = state.ytItems.filter((x) => !x.isShort).length;
       const sC = state.ytItems.filter((x) => x.isShort).length;
-      setYtStatus(
-        state.ytItems.length
-          ? `Found ${[vC ? vC + " videos" : "", sC ? sC + " Shorts" : ""].filter(Boolean).join(" + ")}. Tap any video to load.`
-          : "No results found.",
-        0
-      );
+      $("ytResultsLabel").textContent = state.ytItems.length
+        ? `${[vC ? vC + " videos" : "", sC ? sC + " Shorts" : ""].filter(Boolean).join(" + ")}`
+        : "No results";
+      setYtStatus(state.ytItems.length ? "" : "No results found.", 0);
     } catch (e) {
       setYtStatus("Search error: " + e.message, 0, "err");
     } finally {
@@ -566,16 +738,44 @@
     }
   });
 
-  // ============================================================ MyInstants Meme Soundboard
-  async function doMyInstantsSearch() {
-    $("miSearchBtn").disabled = true;
-    $("miStatus").textContent = "Searching MyInstants…";
-    $("miStatus").className = "status";
-    $("miList").textContent = "";
+  // Single Device Picker (supports Videos, Images, and GIFs cleanly)
+  $("openGalleryBtn").addEventListener("click", async () => {
     try {
-      const res = await nativeCall("searchMyInstants", [$("miInput").value.trim()]);
+      const res = await nativeCall("pickLocalMedia", ["video/*,image/*"]);
+      const file = await fetchLocalFile(res.localUrl, res.filename, res.mimeType);
+      state.loadedTitle = file.name.replace(/\.[^.]+$/, "");
+      const mime = (res.mimeType || file.type || "").toLowerCase();
+      if (mime.startsWith("video/")) {
+        state.sourceCacheFileName = res.cacheFileName || null;
+        const keepSeparate = state.audioSeparate && !!state.audioFile && !state.visualFile;
+        await loadVisualVideo(file, 0, keepSeparate);
+      } else {
+        state.sourceCacheFileName = null;
+        await loadVisualImageOrGif(file);
+      }
+      enterEditor(mime.startsWith("video/") ? "trim" : "crop");
+    } catch (e) {
+      if (e.name !== "AbortError") showToast("File error: " + e.message);
+    }
+  });
+
+  // ============================================================ MyInstants Meme Soundboard (Home + Editor)
+  async function doMyInstantsSearch(homeMode) {
+    const inp = $(homeMode ? "homeMiInput" : "miInput");
+    const btn = $(homeMode ? "homeMiSearchBtn" : "miSearchBtn");
+    const st = $(homeMode ? "homeMiStatus" : "miStatus");
+    const list = $(homeMode ? "homeMiList" : "miList");
+
+    btn.disabled = true;
+    st.textContent = "Searching MyInstants…";
+    st.className = "status";
+    list.textContent = "";
+    try {
+      const res = await nativeCall("searchMyInstants", [inp.value.trim()]);
       const items = res.items || [];
-      $("miStatus").textContent = items.length ? `Found ${items.length} meme sounds.` : "No sounds found.";
+      st.textContent = items.length
+        ? (homeMode ? "Tap ▶ to preview or Use to pick a video/photo for this sound." : `Found ${items.length} meme sounds.`)
+        : "No sounds found.";
       for (const item of items) {
         const row = document.createElement("div");
         row.className = "sound-row";
@@ -585,7 +785,7 @@
 
         const playBtn = document.createElement("button");
         playBtn.type = "button";
-        playBtn.className = "sec compact";
+        playBtn.className = "btn-sm";
         playBtn.textContent = "▶";
         playBtn.addEventListener("click", async () => {
           playBtn.disabled = true;
@@ -595,8 +795,8 @@
             aud.src = dl.localUrl;
             await aud.play();
           } catch (e) {
-            $("miStatus").textContent = "Preview failed: " + e.message;
-            $("miStatus").className = "status err";
+            st.textContent = "Preview failed: " + e.message;
+            st.className = "status err";
           } finally {
             playBtn.disabled = false;
           }
@@ -604,7 +804,8 @@
 
         const useBtn = document.createElement("button");
         useBtn.type = "button";
-        useBtn.className = "act compact";
+        useBtn.className = "go-btn";
+        useBtn.style.height = "36px";
         useBtn.textContent = "Use";
         useBtn.addEventListener("click", async () => {
           useBtn.disabled = true;
@@ -613,78 +814,58 @@
             const file = await fetchLocalFile(dl.localUrl, dl.filename, dl.mimeType);
             await loadSeparateAudio(file);
             if (!state.visualFile) {
-              setSourceTab("device");
-              $("galStatus").textContent = `✓ Sound “${item.title}” attached! Now pick a Video, Image, or GIF from your device.`;
-              $("galStatus").className = "status ok";
+              showToast(`Sound “${item.title}” ready — pick a Video or Photo!`);
+              $("openGalleryBtn").click();
             } else {
-              $("secTrim").scrollIntoView({ behavior: "smooth" });
+              showToast(`Attached “${item.title}”`);
             }
           } catch (e) {
-            $("miStatus").textContent = "Error: " + e.message;
-            $("miStatus").className = "status err";
+            st.textContent = "Error: " + e.message;
+            st.className = "status err";
           } finally {
             useBtn.disabled = false;
           }
         });
 
         row.append(nm, playBtn, useBtn);
-        $("miList").append(row);
+        list.append(row);
       }
     } catch (e) {
-      $("miStatus").textContent = "Search error: " + e.message;
-      $("miStatus").className = "status err";
+      st.textContent = "Search error: " + e.message;
+      st.className = "status err";
     } finally {
-      $("miSearchBtn").disabled = false;
+      btn.disabled = false;
     }
   }
-  $("miSearchBtn").addEventListener("click", doMyInstantsSearch);
-  $("miInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doMyInstantsSearch(); } });
 
-  // ============================================================ Native Android Device File Picker
-  $("pickVideoBtn").addEventListener("click", async () => {
-    try {
-      const res = await nativeCall("pickLocalMedia", ["video/*"]);
-      const file = await fetchLocalFile(res.localUrl, res.filename, res.mimeType);
-      state.loadedTitle = file.name.replace(/\.[^.]+$/, "");
-      state.sourceCacheFileName = res.cacheFileName || null;
-      const keepSeparate = state.audioSeparate && !!state.audioFile && !state.visualFile;
-      await loadVisualVideo(file, 0, keepSeparate);
-      $("galStatus").textContent = `✓ Loaded “${file.name}”. Trim below and tap Create Sticker.`;
-      $("galStatus").className = "status ok";
-      $("secTrim").scrollIntoView({ behavior: "smooth" });
-    } catch (e) {
-      if (e.name !== "AbortError") { $("galStatus").textContent = "Error: " + e.message; $("galStatus").className = "status err"; }
-    }
-  });
-
-  $("pickVisualBtn").addEventListener("click", async () => {
-    try {
-      const res = await nativeCall("pickLocalMedia", ["image/*"]);
-      const file = await fetchLocalFile(res.localUrl, res.filename, res.mimeType);
-      state.loadedTitle = file.name.replace(/\.[^.]+$/, "");
-      state.sourceCacheFileName = null;
-      await loadVisualImageOrGif(file);
-      $("galStatus").textContent = `✓ Loaded “${file.name}”. Tap Create Sticker below (audio is optional!).`;
-      $("galStatus").className = "status ok";
-      $("secTrim").scrollIntoView({ behavior: "smooth" });
-    } catch (e) {
-      if (e.name !== "AbortError") { $("galStatus").textContent = "Error: " + e.message; $("galStatus").className = "status err"; }
-    }
-  });
+  $("miSearchBtn").addEventListener("click", () => doMyInstantsSearch(false));
+  $("miInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doMyInstantsSearch(false); } });
+  $("homeMiSearchBtn").addEventListener("click", () => doMyInstantsSearch(true));
+  $("homeMiInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doMyInstantsSearch(true); } });
 
   $("pickAudioBtn").addEventListener("click", async () => {
     try {
       const res = await nativeCall("pickLocalMedia", ["audio/*"]);
       const file = await fetchLocalFile(res.localUrl, res.filename, res.mimeType);
       await loadSeparateAudio(file);
-      $("galStatus").textContent = `✓ Audio “${file.name}” attached.`;
-      $("galStatus").className = "status ok";
+      showToast(`Audio “${file.name}” attached`);
     } catch (e) {
-      if (e.name !== "AbortError") { $("galStatus").textContent = "Error: " + e.message; $("galStatus").className = "status err"; }
+      if (e.name !== "AbortError") showToast("Audio error: " + e.message);
     }
   });
 
-  $("changeSoundBtn").addEventListener("click", () => setSourceTab("sounds"));
+  $("restoreOrigAudioBtn").addEventListener("click", () => {
+    if (state.visualKind !== "video" || !state.visualFile) return;
+    stopPlayback();
+    state.audioSeparate = false;
+    state.audioFile = state.visualFile;
+    $("sepAudioWrap").classList.add("hidden");
+    $("restoreOrigAudioBtn").classList.add("hidden");
+    $("vidPlayer").muted = false;
+    clearResult();
+    refreshSections();
+    showToast("Restored original clip audio");
+  });
 
   // ============================================================ Media Loading & Touch Trimmers
   function clearResult() {
@@ -692,25 +873,24 @@
     state.resultUrls.forEach((u) => URL.revokeObjectURL(u));
     state.resultUrls = [];
     $("resultBox").classList.add("hidden");
+    $("createStatus").classList.add("hidden");
     $("createStatus").textContent = "";
     $("createBtn").textContent = "⚡ Create Sticker";
   }
 
   function refreshSections() {
-    const hasVisual = !!state.visualFile;
-    $("secTrim").classList.toggle("hidden", !hasVisual && !state.audioFile);
-    $("secFormat").classList.toggle("hidden", !hasVisual);
-    // Audio is now optional — any visual (video, GIF, or image) can immediately render & add to WhatsApp!
-    $("secCreate").classList.toggle("hidden", !hasVisual);
+    const hasVideo = state.visualKind === "video";
+    $("videoTrimWrap").classList.toggle("hidden", !hasVideo);
+    $("stillNote").classList.toggle("hidden", hasVideo || !state.visualFile);
+    $("restoreOrigAudioBtn").classList.toggle("hidden", !(hasVideo && state.audioSeparate));
 
-    const dur = state.visualKind === "video"
+    const dur = hasVideo
       ? (state.vEnd - state.vStart)
       : state.audioSeparate && state.audioFile
         ? (state.aEnd - state.aStart)
         : state.visualKind === "gif" ? state.gifDuration : 2.0;
     $("clipDurBadge").textContent = fmtT(Math.max(0, dur));
-    updateYtCollapse();
-    if (state.mode === "manual" && hasVisual) {
+    if (state.mode === "manual" && state.visualFile) {
       const mk = state.visualFile.name + "|" + state.visualFile.size;
       if (!state.crop.hasFrame || state.crop.mediaKey !== mk) syncCropFrame(mk, false);
     }
@@ -736,9 +916,6 @@
     state.vPh = state.vStart;
 
     const vid = $("vidPlayer");
-    vid.classList.remove("hidden");
-    $("imgPreview").classList.add("hidden");
-    $("videoTrimWrap").classList.remove("hidden");
     vid.muted = separateAudio;
     vid.src = state.visualUrl;
     vid.addEventListener("loadeddata", () => {
@@ -751,6 +928,7 @@
     state.crop.hasFrame = false;
     layoutVideoTrack();
     refreshSections();
+    updateStageForTool();
   }
 
   async function loadVisualImageOrGif(file) {
@@ -783,10 +961,7 @@
       infoText = `${file.name} · ${m.width}×${m.height}`;
     }
 
-    $("vidPlayer").classList.add("hidden");
-    $("videoTrimWrap").classList.add("hidden");
     const img = $("imgPreview");
-    img.classList.remove("hidden");
     img.src = state.visualUrl;
     img.onload = () => {
       if (state.mode === "manual") syncCropFrame(file.name + "|" + file.size, true);
@@ -795,6 +970,7 @@
     state.crop.mediaKey = "";
     state.crop.hasFrame = false;
     refreshSections();
+    updateStageForTool();
   }
 
   async function loadSeparateAudio(file) {
@@ -833,7 +1009,7 @@
     $("vCur").textContent = "cursor " + fmtT(state.vPh);
     $("vT1").textContent = fmtT(state.vEnd);
     const clipLen = Math.max(0, state.vEnd - state.vStart);
-    $("clipDurBadge").textContent = fmtT(clipLen) + (clipLen > MAX_STICKER_SEC ? " (caps at 10s)" : "");
+    $("clipDurBadge").textContent = fmtT(clipLen) + (clipLen > MAX_STICKER_SEC ? " (max 10s)" : "");
   }
 
   function layoutAudioTrack() {
@@ -858,7 +1034,7 @@
     cv.height = Math.round(tr.clientHeight * dpr);
     const ctx = cv.getContext("2d");
     ctx.clearRect(0, 0, cv.width, cv.height);
-    ctx.fillStyle = "#8696a0";
+    ctx.fillStyle = "#9baab4";
     const n = state.aPeaks.length, cols = cv.width, mid = cv.height / 2, norm = 1 / (state.aPeakMax || 1);
     for (let x = 0; x < cols; x++) {
       const a = Math.floor((x / cols) * n), b = Math.max(a + 1, Math.floor(((x + 1) / cols) * n));
@@ -1034,8 +1210,8 @@
     const isNew = forceReset || mediaKey !== c.mediaKey || vw !== c.vw || vh !== c.vh;
     c.vw = vw; c.vh = vh; c.mediaKey = mediaKey;
 
-    const maxW = Math.min(window.innerWidth - 64, 380);
-    const maxH = 230;
+    const maxW = Math.min(window.innerWidth - 40, 360);
+    const maxH = 220;
     const scale = Math.min(maxW / vw, maxH / vh, 1);
     $("cropStage").style.width = Math.max(120, Math.round(vw * scale)) + "px";
     $("cropStage").style.height = Math.max(90, Math.round(vh * scale)) + "px";
@@ -1056,10 +1232,7 @@
     if (!btn) return;
     state.mode = btn.dataset.mode;
     $("frameSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === btn));
-    $("cropPanel").classList.toggle("hidden", state.mode !== "manual");
-    if (state.mode === "manual" && state.visualFile) {
-      syncCropFrame(state.visualFile.name + "|" + state.visualFile.size, false);
-    }
+    updateStageForTool();
     clearResult();
   });
 
@@ -1140,8 +1313,14 @@
     if (state.visualFile) syncCropFrame(state.visualFile.name + "|" + state.visualFile.size, false);
   });
 
-  // ============================================================ Render, Auto-Save & Zero-Login Export
+  // ============================================================ Render, Auto-Save & Exports
   function setCreateStatus(msg, frac = 0, cls = "") {
+    if (!msg && frac <= 0) {
+      $("createStatus").classList.add("hidden");
+      $("createBar").classList.add("hidden");
+      return;
+    }
+    $("createStatus").classList.remove("hidden");
     $("createStatus").textContent = msg;
     $("createStatus").className = "status" + (cls ? " " + cls : "");
     if (frac > 0) {
@@ -1212,16 +1391,18 @@
 
       $("resImg").src = u1;
       $("resSoundBadge").classList.toggle("hidden", !u2);
-      $("previewTogetherBtn").textContent = u2 ? "▶ Play with Sound" : "↻ Replay Sticker";
+      $("previewTogetherBtn").textContent = u2 ? "▶ Replay with Sound" : "↻ Replay Sticker";
       const i = res.info;
-      $("resInfo").textContent = `${fmtT(i.duracion)} · ${i.lado}×${i.lado}${i.fps ? " · " + i.fps + "fps" : ""} · ${fmtB(i.webpBytes)}`;
+      $("resInfo").textContent = `${fmtT(i.duracion)} · ${i.lado}×${i.lado} · ${fmtB(i.webpBytes)}${u2 ? " · Audio ON" : ""}`;
 
       const hasVideoClip = state.visualKind === "video" && !!state.sourceCacheFileName;
-      $("videoExportRow").classList.toggle("hidden", !hasVideoClip);
+      $("shareClipBtn").classList.toggle("hidden", !hasVideoClip);
+      $("saveGalleryBtn").classList.toggle("hidden", !hasVideoClip);
       $("resultBox").classList.remove("hidden");
       $("createBtn").textContent = "↻ Re-Create Sticker";
+      setCreateStatus("", 0);
 
-      // Auto-save to local sticker pack before enabling Add to WhatsApp
+      // Save to My Stickers immediately so it's preserved for bulk "Send all to you"
       const webpB64 = await blobToBase64(res.webp);
       const oggB64 = res.ogg ? await blobToBase64(res.ogg) : "";
       await nativeCall("saveSticker", [
@@ -1232,9 +1413,6 @@
         $("packIn").value.trim(),
         $("authorIn").value.trim(),
       ]);
-
-      setCreateStatus("✓ Sticker ready! Tap Send Audio Sticker below to send with sound.", 0, "ok");
-      $("resultBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (e) {
       const cancelled = e && e.name === "AbortError";
       setCreateStatus(cancelled ? "Cancelled." : "Error: " + e.message, 0, cancelled ? "" : "err");
@@ -1247,6 +1425,10 @@
   });
 
   $("cancelCreateBtn").addEventListener("click", () => state.createAbort?.abort());
+  $("resultCloseBtn").addEventListener("click", () => $("resultBox").classList.add("hidden"));
+  $("resultBox").addEventListener("click", (ev) => {
+    if (ev.target === $("resultBox")) $("resultBox").classList.add("hidden");
+  });
 
   function playRenderedPreview() {
     if (!state.result) return;
@@ -1263,37 +1445,93 @@
   $("previewTogetherBtn").addEventListener("click", playRenderedPreview);
   $("resPreviewTap").addEventListener("click", playRenderedPreview);
 
-  async function sendCurrentAudioSticker(target) {
+  $("sendAudioWaBtn").addEventListener("click", async () => {
+    if (!state.result) return;
+    if (!state.waConnected) { openWaModal(); return; }
+    $("sendAudioWaBtn").disabled = true;
+    const origTxt = $("sendAudioWaBtn").textContent;
+    $("sendAudioWaBtn").textContent = "Sending to Self Chat…";
+    try {
+      const webpB64 = await blobToBase64(state.result.webp);
+      const oggB64 = state.result.ogg ? await blobToBase64(state.result.ogg) : "";
+      await nativeCall("sendNativeAudioSticker", [
+        "self",
+        webpB64,
+        oggB64,
+        JSON.stringify(state.result.info),
+      ]);
+      $("resultBox").classList.add("hidden");
+      showSentPopup("YOU", 1);
+    } catch (e) {
+      showToast("Send error: " + e.message);
+    } finally {
+      $("sendAudioWaBtn").disabled = false;
+      $("sendAudioWaBtn").textContent = origTxt;
+    }
+  });
+
+  $("forwardWaBtn").addEventListener("click", async () => {
     if (!state.result) return;
     if (!state.waConnected) {
       openWaModal();
       return;
     }
-    $("sendAudioWaBtn").disabled = true;
-    $("sendAudioTargetBtn").disabled = true;
-    setCreateStatus("Uploading & sending tap-to-play 🔊 Audio Sticker…", 0.55);
+    $("forwardWaBtn").disabled = true;
     try {
       const webpB64 = await blobToBase64(state.result.webp);
       const oggB64 = state.result.ogg ? await blobToBase64(state.result.ogg) : "";
-      const res = await nativeCall("sendNativeAudioSticker", [
-        target || "self",
+      await nativeCall("sendNativeAudioSticker", [
+        "self",
         webpB64,
         oggB64,
         JSON.stringify(state.result.info),
       ]);
-      setCreateStatus(`✓ Audio Sticker sent to ${res.sentTo || "WhatsApp"}! Open WhatsApp to play & forward it.`, 0, "ok");
+      $("resultBox").classList.add("hidden");
+      window.AndroidStudio?.openWhatsAppApp();
+      showSentPopup("Self Chat — tap forward in WhatsApp", 1);
     } catch (e) {
-      setCreateStatus("Send error: " + e.message, 0, "err");
+      showToast("Error: " + e.message);
     } finally {
-      $("sendAudioWaBtn").disabled = false;
-      $("sendAudioTargetBtn").disabled = false;
+      $("forwardWaBtn").disabled = false;
     }
-  }
+  });
 
-  $("sendAudioWaBtn").addEventListener("click", () => sendCurrentAudioSticker("self"));
-  $("sendAudioTargetBtn").addEventListener("click", () => {
-    const t = $("waTargetIn").value.trim() || "self";
-    sendCurrentAudioSticker(t);
+  $("saveOnlyBtn").addEventListener("click", () => {
+    $("resultBox").classList.add("hidden");
+    exitEditor();
+    window.AndroidStudio?.selectNavTab("library");
+    $("sectionCreate").classList.add("hidden");
+    $("sectionLibrary").classList.remove("hidden");
+    loadLibrary();
+    showToast("Saved to My Stickers — send anytime or use Send all to you!");
+  });
+
+  $("addToWaBtn").addEventListener("click", async () => {
+    $("addToWaBtn").disabled = true;
+    try {
+      const res = await nativeCall("addPackToWhatsApp", [$("packIn").value.trim(), $("authorIn").value.trim()]);
+      showToast(res.message || "Added to WhatsApp Sticker Tray!");
+    } catch (e) {
+      if (e.name !== "AbortError") showToast(e.message);
+    } finally {
+      $("addToWaBtn").disabled = false;
+    }
+  });
+
+  $("libAddWaBtn").addEventListener("click", async () => {
+    $("libAddWaBtn").disabled = true;
+    try {
+      const res = await nativeCall("addPackToWhatsApp", [$("packIn").value.trim(), $("authorIn").value.trim()]);
+      $("libStatus").textContent = "✓ " + (res.message || "Added to WhatsApp Sticker Tray!");
+      $("libStatus").className = "status ok";
+    } catch (e) {
+      if (e.name !== "AbortError") {
+        $("libStatus").textContent = e.message;
+        $("libStatus").className = "status err";
+      }
+    } finally {
+      $("libAddWaBtn").disabled = false;
+    }
   });
 
   $("shareWebpBtn").addEventListener("click", async () => {
@@ -1303,7 +1541,7 @@
       const webpB64 = await blobToBase64(state.result.webp);
       await nativeCall("shareStickerWebp", [webpB64, state.loadedTitle || "soundsticker"]);
     } catch (e) {
-      setCreateStatus("Share error: " + e.message, 0, "err");
+      showToast("Share error: " + e.message);
     } finally {
       $("shareWebpBtn").disabled = false;
     }
@@ -1312,7 +1550,6 @@
   $("shareClipBtn").addEventListener("click", async () => {
     if (!state.sourceCacheFileName) return;
     $("shareClipBtn").disabled = true;
-    setCreateStatus("Trimming clip with sound…", 0.5);
     try {
       await nativeCall("shareTrimmedClip", [
         state.sourceCacheFileName,
@@ -1320,9 +1557,9 @@
         state.vOffset + state.vEnd,
         state.loadedTitle || "soundsticker-clip",
       ]);
-      setCreateStatus("✓ Share sheet opened! Pick any WhatsApp chat or app.", 0, "ok");
+      showToast("Share sheet opened!");
     } catch (e) {
-      setCreateStatus("Share clip error: " + e.message, 0, "err");
+      showToast("Share clip error: " + e.message);
     } finally {
       $("shareClipBtn").disabled = false;
     }
@@ -1331,7 +1568,6 @@
   $("saveGalleryBtn").addEventListener("click", async () => {
     if (!state.sourceCacheFileName) return;
     $("saveGalleryBtn").disabled = true;
-    setCreateStatus("Saving trimmed video to Gallery…", 0.5);
     try {
       const res = await nativeCall("saveClipToGallery", [
         state.sourceCacheFileName,
@@ -1339,15 +1575,17 @@
         state.vOffset + state.vEnd,
         state.loadedTitle || "SoundSticker",
       ]);
-      setCreateStatus(`✓ Saved to Gallery (${res.folder}/${res.savedName})!`, 0, "ok");
+      showToast(`Saved to Gallery (${res.folder}/${res.savedName})`);
     } catch (e) {
-      setCreateStatus("Save error: " + e.message, 0, "err");
+      showToast("Save error: " + e.message);
     } finally {
       $("saveGalleryBtn").disabled = false;
     }
   });
 
-  // ============================================================ Saved Stickers Library
+  // ============================================================ Saved Stickers Library + Bulk Send All
+  let libraryItems = [];
+
   async function loadLibrary() {
     $("libStatus").textContent = "Loading saved stickers…";
     $("libStatus").className = "status";
@@ -1355,11 +1593,15 @@
     try {
       const res = await nativeCall("listStickers");
       const items = res.stickers || [];
+      libraryItems = items;
+      $("libCountLabel").textContent = `${items.length} sticker${items.length === 1 ? "" : "s"} saved`;
+      $("sendAllToYouBtn").disabled = items.length === 0;
       if (!items.length) {
-        $("libStatus").textContent = "No stickers yet. Create one in the Create tab, then tap Add to WhatsApp!";
+        $("libStatus").textContent = "No stickers yet. Create one & save it here — then tap Send all to you!";
         return;
       }
-      $("libStatus").textContent = `${items.length} sticker${items.length === 1 ? "" : "s"} in "${res.packName || "SoundSticker Pack"}". Tap Add to WhatsApp to sync to your tray!`;
+      $("libStatus").textContent = "Tap a sticker to replay audio, or Send all to you in bulk.";
+
       for (const item of items) {
         const card = document.createElement("div");
         card.className = "lib-card";
@@ -1405,9 +1647,8 @@
           sendWaBtn.disabled = true;
           sendWaBtn.textContent = "Sending…";
           try {
-            const r = await nativeCall("sendSavedNativeAudioSticker", [item.id, "self"]);
-            $("libStatus").textContent = `✓ Audio Sticker “${item.name}” sent to ${r.sentTo || "You (Self Chat)"}!`;
-            $("libStatus").className = "status ok";
+            await nativeCall("sendSavedNativeAudioSticker", [item.id, "self"]);
+            showSentPopup("YOU", 1);
           } catch (e) {
             $("libStatus").textContent = "Send error: " + e.message;
             $("libStatus").className = "status err";
@@ -1448,6 +1689,39 @@
     }
   }
 
+  $("sendAllToYouBtn").addEventListener("click", async () => {
+    if (!libraryItems.length) {
+      showToast("No saved stickers yet!");
+      return;
+    }
+    if (!state.waConnected) {
+      openWaModal();
+      return;
+    }
+    const btn = $("sendAllToYouBtn");
+    btn.disabled = true;
+    let sentCount = 0;
+    try {
+      for (let i = 0; i < libraryItems.length; i++) {
+        btn.textContent = `Sending ${i + 1}/${libraryItems.length}…`;
+        await nativeCall("sendSavedNativeAudioSticker", [libraryItems[i].id, "self"]);
+        sentCount++;
+      }
+      showSentPopup("YOU", sentCount);
+    } catch (e) {
+      if (sentCount > 0) {
+        showSentPopup("YOU", sentCount);
+        showToast(`Sent ${sentCount}, stopped on error: ${e.message}`);
+      } else {
+        $("libStatus").textContent = "Bulk send error: " + e.message;
+        $("libStatus").className = "status err";
+      }
+    } finally {
+      btn.disabled = libraryItems.length === 0;
+      btn.textContent = "Send all to you";
+    }
+  });
+
   // ============================================================ Native Navigation & Android Share Events
   onNativeEvent("switchSection", (d) => {
     stopPlayback();
@@ -1457,16 +1731,23 @@
     if (sec === "library") loadLibrary();
   });
 
+  onNativeEvent("exitEditor", () => {
+    if (state.inEditor) exitEditor();
+  });
+
   onNativeEvent("sharedYouTubeUrl", (d) => {
-    setSourceTab("youtube");
+    if (state.inEditor) exitEditor();
+    setHomeMode("default");
     $("ytInput").value = d.url || "";
+    updateSearchBtnLabel();
     downloadYouTubeItem(d.videoId || d.url, "", d.startSec || 0);
   });
 
   onNativeEvent("sharedInstagramUrl", (d) => {
-    setSourceTab("youtube");
+    if (state.inEditor) exitEditor();
+    setHomeMode("default");
     $("ytInput").value = d.url || "";
-    $("ytSearchBtn").textContent = "Load Reel";
+    updateSearchBtnLabel();
     downloadInstagramUrl(d.url || "");
   });
 
@@ -1475,17 +1756,15 @@
       const file = await fetchLocalFile(d.localUrl, d.filename, d.mimeType);
       state.loadedTitle = file.name.replace(/\.[^.]+$/, "");
       state.sourceCacheFileName = d.cacheFileName || null;
-      setSourceTab("device");
       if ((d.mimeType || "").startsWith("video/")) {
         await loadVisualVideo(file, 0, false);
+        enterEditor("trim");
       } else {
         await loadVisualImageOrGif(file);
+        enterEditor("crop");
       }
-      $("secTrim").scrollIntoView({ behavior: "smooth" });
     } catch (e) {
-      setSourceTab("device");
-      $("galStatus").textContent = "Could not load shared file: " + e.message;
-      $("galStatus").className = "status err";
+      showToast("Could not load shared file: " + e.message);
     }
   });
 
@@ -1493,5 +1772,6 @@
   syncWaUi();
   refreshNativeWaStatus();
   setInterval(refreshNativeWaStatus, 6000);
+  setTimeout(() => checkForUpdates(false), 1400);
   window.AndroidStudio?.notifyStudioReady();
 })();

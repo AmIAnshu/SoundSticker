@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.view.View
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -116,6 +117,15 @@ class MainActivity : AppCompatActivity() {
                     pendingShareEvent = null
                     studioBridge.emitEvent(name, data)
                 }
+            },
+            onSelectNavTab = { tab ->
+                val targetId = if (tab == "library") R.id.nav_stickers else R.id.nav_create
+                if (bottomNav.selectedItemId != targetId) {
+                    bottomNav.selectedItemId = targetId
+                }
+            },
+            onSetBottomNavVisible = { visible ->
+                bottomNav.visibility = if (visible) View.VISIBLE else View.GONE
             }
         )
 
@@ -262,7 +272,10 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (bottomNav.selectedItemId != R.id.nav_create) {
+                if (bottomNav.visibility == View.GONE) {
+                    bottomNav.visibility = View.VISIBLE
+                    studioBridge.emitEvent("exitEditor", JSONObject())
+                } else if (bottomNav.selectedItemId != R.id.nav_create) {
                     bottomNav.selectedItemId = R.id.nav_create
                 } else {
                     isEnabled = false

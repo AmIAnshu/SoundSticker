@@ -14,6 +14,8 @@ import android.os.PersistableBundle
 import android.provider.MediaStore
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import com.soundsticker.app.BuildConfig
+import com.soundsticker.app.providers.AppUpdater
 import com.soundsticker.app.providers.InstagramProvider
 import com.soundsticker.app.providers.MediaTrimmer
 import com.soundsticker.app.providers.MyInstantsProvider
@@ -48,7 +50,9 @@ class StudioBridge(
     private val onPickMediaRequest: (reqId: String, mimeTypes: Array<String>) -> Unit,
     private val onShareFileRequest: (file: File, mimeType: String, title: String) -> Unit,
     private val onAddPackToWhatsApp: (reqId: String, packId: String, packName: String) -> Unit,
-    private val onStudioReady: () -> Unit
+    private val onStudioReady: () -> Unit,
+    private val onSelectNavTab: (tab: String) -> Unit = {},
+    private val onSetBottomNavVisible: (visible: Boolean) -> Unit = {}
 ) {
     companion object {
         const val ASSET_ORIGIN = "https://appassets.androidplatform.net"
@@ -60,6 +64,7 @@ class StudioBridge(
     private val myInstants = MyInstantsProvider()
     private val mediaCacheDir = File(context.cacheDir, "media").apply { mkdirs() }
     private val shareCacheDir = File(context.cacheDir, "shares").apply { mkdirs() }
+    private val updatesCacheDir = File(context.cacheDir, "updates").apply { mkdirs() }
     private val activeDownloadCall = AtomicReference<Call?>(null)
     private val lastPairRequestMs = AtomicLong(0L)
 
@@ -68,7 +73,7 @@ class StudioBridge(
     fun cleanupOldCache() {
         try {
             val cutoff = System.currentTimeMillis() - 6L * 60L * 60L * 1000L
-            for (dir in listOf(mediaCacheDir, shareCacheDir)) {
+            for (dir in listOf(mediaCacheDir, shareCacheDir, updatesCacheDir)) {
                 dir.listFiles()?.forEach { f ->
                     if (f.lastModified() < cutoff) f.delete()
                 }
@@ -110,6 +115,60 @@ class StudioBridge(
     @JavascriptInterface
     fun notifyStudioReady() {
         mainHandler.post { onStudioReady() }
+    }
+
+    @JavascriptInterface
+    fun selectNavTab(tab: String) {
+        mainHandler.post { onSelectNavTab(tab) }
+    }
+
+    @JavascriptInterface
+    fun setBottomNavVisible(visible: Boolean) {
+        mainHandler.post { onSetBottomNavVisible(visible) }
+    }
+
+    @JavascriptInterface
+    fun readClipboardText(reqId: String) {
+        mainHandler.post {
+            try {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val clip = cm?.primaryClip
+                val text = if (clip != null && clip.itemCount > 0) {
+                    clip.getItemAt(0).coerceToText(context)?.toString()?.trim()?.take(512).orEmpty()
+                } else ""
+                respond(reqId, JSONObject().put("ok", true).put("text", text))
+            } catch (e: Exception) {
+                respond(reqId, JSONObject().put("ok", false).put("error", e.message ?: "Clipboard unavailable"))
+            }
+        }
+    }
+
+    // --- Automatic In-App Updater ---
+
+    @JavascriptInterface
+    fun checkAppUpdate(reqId: String) {
+        runAsync(reqId) {
+            AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME).toJson()
+        }
+    }
+
+    @JavascriptInterface
+    fun downloadAndInstallUpdate(reqId: String, downloadUrl: String) {
+        runAsync(reqId) {
+            val apkFile = AppUpdater.downloadAndVerifyApk(
+                context = context,
+                downloadUrl = downloadUrl,
+                updatesDir = updatesCacheDir,
+                onProgress = { pct ->
+                    emitEvent("updateProgress", JSONObject().put("pct", pct))
+                }
+            )
+            val status = AppUpdater.installApk(context, apkFile)
+            JSONObject().apply {
+                put("ok", true)
+                put("status", status)
+            }
+        }
     }
 
     // --- YouTube ---
