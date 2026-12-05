@@ -121,7 +121,11 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onSelectNavTab = { tab ->
-                val targetId = if (tab == "library") R.id.nav_stickers else R.id.nav_create
+                val targetId = when (tab) {
+                    "library" -> R.id.nav_stickers
+                    "settings" -> R.id.nav_settings
+                    else -> R.id.nav_create
+                }
                 if (bottomNav.selectedItemId != targetId) {
                     bottomNav.selectedItemId = targetId
                 }
@@ -170,10 +174,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyNativeTheme(theme: String) {
         val isLight = theme == "light"
-        val bg = if (isLight) 0xFFFFFFFF.toInt() else 0xFF0B141A.toInt()
-        val activeColor = if (isLight) 0xFF00A884.toInt() else 0xFF25D366.toInt()
-        val inactiveColor = if (isLight) 0xFF54656F.toInt() else 0xFF8696A0.toInt()
-        val indicatorColor = if (isLight) 0xFFE7F8EE.toInt() else 0xFF14262E.toInt()
+        // Neutral ink + coral, matching studio.css tokens (--bg, --glass, --accent-ink, --muted, --accent-soft).
+        val bg = if (isLight) 0xFFF7F6F3.toInt() else 0xFF0F1012.toInt()
+        val navBg = if (isLight) 0xFFFFFFFF.toInt() else 0xFF131416.toInt()
+        val activeColor = if (isLight) 0xFFA8231B.toInt() else 0xFFFF8A80.toInt()
+        val inactiveColor = if (isLight) 0xFF5C5F66.toInt() else 0xFFA3A6AD.toInt()
+        val indicatorColor = if (isLight) 0xFFFAE6E4.toInt() else 0xFF2E1A19.toInt()
 
         val states = arrayOf(
             intArrayOf(android.R.attr.state_checked),
@@ -181,7 +187,7 @@ class MainActivity : AppCompatActivity() {
         )
         val iconAndTextColors = ColorStateList(states, intArrayOf(activeColor, inactiveColor))
 
-        bottomNav.setBackgroundColor(bg)
+        bottomNav.setBackgroundColor(navBg)
         bottomNav.itemIconTintList = iconAndTextColors
         bottomNav.itemTextColor = iconAndTextColors
         bottomNav.itemActiveIndicatorColor = ColorStateList.valueOf(indicatorColor)
@@ -189,8 +195,8 @@ class MainActivity : AppCompatActivity() {
 
         @Suppress("DEPRECATION")
         run {
-            window.statusBarColor = bg
-            window.navigationBarColor = bg
+            window.statusBarColor = navBg
+            window.navigationBarColor = navBg
         }
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = isLight
@@ -319,6 +325,10 @@ class MainActivity : AppCompatActivity() {
                     studioBridge.emitEvent("switchSection", JSONObject().put("section", "library"))
                     true
                 }
+                R.id.nav_settings -> {
+                    studioBridge.emitEvent("switchSection", JSONObject().put("section", "settings"))
+                    true
+                }
                 else -> false
             }
         }
@@ -327,7 +337,9 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (bottomNav.visibility == View.GONE) {
+                if (studioBridge.overlayOpen) {
+                    studioBridge.emitEvent("closeTopOverlay", JSONObject())
+                } else if (bottomNav.visibility == View.GONE) {
                     bottomNav.visibility = View.VISIBLE
                     studioBridge.emitEvent("exitEditor", JSONObject())
                 } else if (bottomNav.selectedItemId != R.id.nav_create) {

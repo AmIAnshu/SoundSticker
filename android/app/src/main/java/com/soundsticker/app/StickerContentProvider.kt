@@ -101,8 +101,8 @@ class StickerContentProvider : ContentProvider() {
         )
 
         val requestedId = if (matcher.match(uri) == METADATA_CODE_FOR_SINGLE_PACK) uri.lastPathSegment else null
+        val (packName, publisher, version) = storage.getPackMeta()
         if (requestedId == null || requestedId == StickerStorage.PACK_ID) {
-            val (packName, publisher, version) = storage.getPackMeta()
             cursor.newRow().apply {
                 add(StickerStorage.PACK_ID)
                 add(packName)
@@ -119,6 +119,28 @@ class StickerContentProvider : ContentProvider() {
                 add(1) // animated_sticker_pack = true
             }
         }
+        // Each user pack with enough stickers is its own tray pack (identifier = its pk_ id).
+        for (pack in storage.listPacks()) {
+            if (requestedId != null && requestedId != pack.id) continue
+            val tray = storage.traySet(pack.id)
+            val stickers = tray.stickers
+            if (stickers.size < StickerStorage.MIN_TRAY_STICKERS) continue
+            cursor.newRow().apply {
+                add(pack.id)
+                add(pack.name)
+                add(publisher)
+                add(TRAY_ICON_FILE)
+                add("")
+                add("")
+                add("")
+                add("")
+                add("")
+                add("")
+                add(storage.trayVersion(pack, stickers))
+                add(0)
+                add(if (tray.animated) 1 else 0)
+            }
+        }
         context?.contentResolver?.let { cursor.setNotificationUri(it, uri) }
         return cursor
     }
@@ -132,15 +154,14 @@ class StickerContentProvider : ContentProvider() {
             )
         )
         val requestedId = uri.lastPathSegment
-        if (requestedId == StickerStorage.PACK_ID) {
+        if (requestedId != null && StickerStorage.isValidPackId(requestedId)) {
+            val stickers = storage.trayStickers(requestedId)
+            if (stickers.size >= StickerStorage.MIN_TRAY_STICKERS) {
+                for (item in stickers) cursor.addRow(arrayOf(item.webpFile, "😂,🔥", item.name))
+            }
+        } else if (requestedId == StickerStorage.PACK_ID) {
             // WhatsApp allows max 30 stickers per pack and requires at least 3 valid 512x512 animated WebPs <= 500 KB
-            val validUserStickers = storage.list()
-                .filter { item ->
-                    val f = storage.findWebpByFileName(item.webpFile)
-                    val side = item.info.optInt("lado", 512)
-                    f != null && f.length() in 1..500_000L && side == 512
-                }
-                .take(30)
+            val validUserStickers = storage.trayStickers()
 
             for (item in validUserStickers) {
                 cursor.addRow(arrayOf(item.webpFile, "😂,🔥", item.name))
@@ -167,10 +188,13 @@ class StickerContentProvider : ContentProvider() {
         if (segments.size != 3) throw FileNotFoundException("Invalid URI segments: $uri")
         val packId = segments[1]
         val fileName = segments[2]
-        if (packId != StickerStorage.PACK_ID) throw FileNotFoundException("Unknown pack: $packId")
+        if (packId != StickerStorage.PACK_ID && !StickerStorage.isValidPackId(packId)) {
+            throw FileNotFoundException("Unknown pack: $packId")
+        }
+        val isUserPack = packId != StickerStorage.PACK_ID
 
         // Tray icon or starter pad animated WebP — materialize once to internal storage so ParcelFileDescriptor always succeeds
-        if (fileName == TRAY_ICON_FILE || fileName in STARTER_FILES) {
+        if (fileName == TRAY_ICON_FILE || (!isUserPack && fileName in STARTER_FILES)) {
             val outDir = java.io.File(ctx.filesDir, "stickers/_pack_assets").apply { mkdirs() }
             val outFile = java.io.File(outDir, fileName)
             if (!outFile.exists() || outFile.length() == 0L) {
@@ -186,6 +210,9 @@ class StickerContentProvider : ContentProvider() {
         val storage = StickerStorage(ctx.filesDir)
         val file = storage.findWebpByFileName(fileName)
             ?: throw FileNotFoundException("Sticker not found: $fileName")
+        if (isUserPack && storage.list().none { it.packId == packId && it.webpFile == fileName }) {
+            throw FileNotFoundException("Sticker not in pack: $fileName")
+        }
         val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         return AssetFileDescriptor(pfd, 0, AssetFileDescriptor.UNKNOWN_LENGTH)
     }

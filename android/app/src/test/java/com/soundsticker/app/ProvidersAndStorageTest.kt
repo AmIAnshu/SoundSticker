@@ -8,8 +8,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -285,5 +287,95 @@ class ProvidersAndStorageTest {
         assertTrue(storage.list().isEmpty())
         assertNull(storage.readPayloadBase64(saved.id))
         assertNull(storage.getStickerFiles(saved.id))
+    }
+
+    @Test
+    fun stickerStorage_packsCreateDedupeLimitAndSanitize() {
+        val storage = StickerStorage(tempFolder.root)
+        assertTrue(storage.listPacks().isEmpty())
+
+        val xxx = storage.createPack("  XXX  ")
+        assertEquals("XXX", xxx.name)
+        assertTrue(StickerStorage.isValidPackId(xxx.id))
+        assertEquals(xxx.id, storage.createPack("xxx").id) // case-insensitive dedupe
+        assertEquals("LineBreak", storage.createPack("Line\nBreak").name) // control chars stripped
+        assertEquals(StickerStorage.MAX_PACK_NAME_LENGTH, storage.createPack("a".repeat(80)).name.length)
+        assertThrows(IllegalArgumentException::class.java) { storage.createPack("   ") }
+
+        while (storage.listPacks().size < StickerStorage.MAX_PACKS) storage.createPack("Pack " + storage.listPacks().size)
+        assertThrows(IllegalArgumentException::class.java) { storage.createPack("One too many") }
+
+        val renamed = storage.renamePack(xxx.id, "Memes")
+        assertEquals("Memes", renamed.name)
+        assertThrows(IllegalArgumentException::class.java) { storage.renamePack(xxx.id, "pack 3") }
+        assertFalse(StickerStorage.isValidPackId("pk_../evil"))
+        assertFalse(StickerStorage.isValidStickerId("stk_xyz"))
+    }
+
+    @Test
+    fun stickerStorage_capEvictsOnlyStickersOutsidePacks() {
+        val storage = StickerStorage(tempFolder.root)
+        val webp = "RIFF1234WEBP".toByteArray()
+        val pack = storage.createPack("Keep")
+        val first = storage.save("kept", webp, ByteArray(0), JSONObject(), packId = pack.id)
+        for (i in 2..StickerStorage.MAX_SAVED_STICKERS) storage.save("s$i", webp, ByteArray(0), JSONObject())
+        assertEquals(StickerStorage.MAX_SAVED_STICKERS, storage.list().size)
+
+        storage.save("overflow", webp, ByteArray(0), JSONObject())
+        assertEquals(1, storage.lastEvictedCount)
+        val after = storage.list()
+        assertEquals(StickerStorage.MAX_SAVED_STICKERS, after.size)
+        assertTrue(after.any { it.id == first.id }) // oldest, but in a pack: kept
+        assertFalse(after.any { it.name == "s2" }) // oldest loose sticker evicted
+
+        // Every sticker in a pack -> saving is refused instead of deleting anything.
+        after.forEach { storage.setStickerPack(it.id, pack.id) }
+        assertThrows(IllegalStateException::class.java) { storage.save("nope", webp, ByteArray(0), JSONObject()) }
+        assertEquals(StickerStorage.MAX_SAVED_STICKERS, storage.list().size)
+    }
+
+    @Test
+    fun stickerStorage_trayStickersFilterByPackAndSize() {
+        val storage = StickerStorage(tempFolder.root)
+        // Minimal VP8X header with the animation flag (byte 20, bit 0x02) set.
+        val webp = "RIFF0000WEBPVP8X0000".toByteArray() + byteArrayOf(0x02) + ByteArray(9)
+        val still = "RIFF0000WEBPVP8X0000".toByteArray() + byteArrayOf(0x00) + ByteArray(9)
+        val pack = storage.createPack("Tray")
+        storage.save("photo", still, ByteArray(0), JSONObject(), packId = pack.id) // mixed kinds: excluded
+        assertFalse(storage.traySet(pack.id).animated) // only a photo so far
+        repeat(2) { storage.save("p$it", webp, ByteArray(0), JSONObject(), packId = pack.id) }
+        storage.save("loose", webp, ByteArray(0), JSONObject())
+        storage.save("small", webp, ByteArray(0), JSONObject().put("lado", 256), packId = pack.id)
+        assertEquals(2, storage.trayStickers(pack.id).size) // 256 px sticker is not tray-eligible
+        assertTrue(storage.traySet(pack.id).animated) // 2 animated beat 1 photo; the photo is left out
+        assertEquals(3, storage.trayStickers().size)
+        val v1 = storage.trayVersion(pack, storage.trayStickers(pack.id))
+        storage.save("p3", webp, ByteArray(0), JSONObject(), packId = pack.id)
+        assertEquals(StickerStorage.MIN_TRAY_STICKERS, storage.trayStickers(pack.id).size)
+        assertNotEquals(v1, storage.trayVersion(pack, storage.trayStickers(pack.id)))
+    }
+
+    @Test
+    fun stickerStorage_assignAndDeletePackKeepsStickers() {
+        val storage = StickerStorage(tempFolder.root)
+        val webp = "RIFF1234WEBP".toByteArray()
+        val pack = storage.createPack("XXX")
+
+        val inPack = storage.save("sticker1", webp, ByteArray(0), JSONObject(), packId = pack.id)
+        val loose = storage.save("sticker2", webp, ByteArray(0), JSONObject(), packId = "pk_000000000000")
+        assertEquals(pack.id, storage.list().first { it.id == inPack.id }.packId)
+        assertEquals("", storage.list().first { it.id == loose.id }.packId) // unknown pack ignored
+
+        assertTrue(storage.setStickerPack(loose.id, pack.id))
+        assertEquals(2, storage.list().count { it.packId == pack.id })
+        assertTrue(storage.setStickerPack(loose.id, ""))
+        assertFalse(storage.setStickerPack("stk_000000000000", pack.id))
+        assertThrows(IllegalArgumentException::class.java) { storage.setStickerPack(inPack.id, "pk_ffffffffffff") }
+
+        assertTrue(storage.deletePack(pack.id))
+        assertFalse(storage.deletePack(pack.id))
+        val after = storage.list()
+        assertEquals(2, after.size) // stickers kept
+        assertTrue(after.all { it.packId == "" })
     }
 }

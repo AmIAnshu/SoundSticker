@@ -13,7 +13,8 @@ data class SavedSticker(
     val createdAt: Long,
     val webpFile: String,
     val oggFile: String,
-    val info: JSONObject
+    val info: JSONObject,
+    val packId: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -22,6 +23,16 @@ data class SavedSticker(
         put("webpFile", webpFile)
         put("oggFile", oggFile)
         put("info", info)
+        put("packId", packId)
+    }
+}
+
+/** A user-made group of saved stickers ("XXX"), used to filter My Stickers and bulk-send one pack. */
+data class StickerPack(val id: String, val name: String, val createdAt: Long) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("createdAt", createdAt)
     }
 }
 
@@ -33,12 +44,104 @@ class StickerStorage(private val rootDir: File) {
     private val stickersDir = File(rootDir, "stickers")
     private val indexFile = File(stickersDir, "index.json")
     private val metaFile = File(stickersDir, "pack_meta.json")
+    private val packsFile = File(stickersDir, "packs.json")
 
     companion object {
         const val PACK_ID = "soundsticker_animated_pack_1"
         const val DEFAULT_PACK_NAME = "SoundSticker Pack"
         const val DEFAULT_PUBLISHER = "SoundSticker"
         const val MAX_SAVED_STICKERS = 100
+        const val MAX_PACKS = 20
+        const val MIN_TRAY_STICKERS = 3
+        const val MAX_TRAY_STICKERS = 30
+        const val MAX_TRAY_WEBP_BYTES = 500_000L
+        const val MAX_TRAY_STILL_WEBP_BYTES = 100_000L
+        const val MAX_PACK_NAME_LENGTH = 40
+        private val PACK_ID_REGEX = Regex("^pk_[a-f0-9]{12}$")
+        private val STICKER_ID_REGEX = Regex("^stk_[a-f0-9]{12}$")
+
+        fun isValidPackId(id: String?): Boolean = id != null && PACK_ID_REGEX.matches(id)
+        fun isValidStickerId(id: String?): Boolean = id != null && STICKER_ID_REGEX.matches(id)
+
+        fun sanitizePackName(raw: String?): String =
+            (raw ?: "").filter { !it.isISOControl() }.replace(Regex("\\s+"), " ").trim().take(MAX_PACK_NAME_LENGTH).trim()
+    }
+
+    // --- User sticker packs (one pack per sticker, or none) ---
+
+    @Synchronized
+    fun listPacks(): List<StickerPack> {
+        if (!packsFile.exists()) return emptyList()
+        return try {
+            val arr = JSONArray(packsFile.readText())
+            val out = mutableListOf<StickerPack>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "")
+                val name = sanitizePackName(obj.optString("name", ""))
+                if (!isValidPackId(id) || name.isEmpty() || out.any { it.id == id }) continue
+                out.add(StickerPack(id, name, obj.optLong("createdAt", 0L)))
+            }
+            out
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun createPack(rawName: String): StickerPack {
+        val name = sanitizePackName(rawName)
+        require(name.isNotEmpty()) { "Pack name can't be empty" }
+        val packs = listPacks()
+        packs.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { return it }
+        require(packs.size < MAX_PACKS) { "You can have up to $MAX_PACKS packs" }
+        val pack = StickerPack(
+            id = "pk_" + UUID.randomUUID().toString().replace("-", "").take(12),
+            name = name,
+            createdAt = System.currentTimeMillis()
+        )
+        writePacks(packs + pack)
+        return pack
+    }
+
+    @Synchronized
+    fun renamePack(id: String, rawName: String): StickerPack {
+        val name = sanitizePackName(rawName)
+        require(name.isNotEmpty()) { "Pack name can't be empty" }
+        val packs = listPacks()
+        val target = packs.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Pack not found")
+        require(packs.none { it.id != id && it.name.equals(name, ignoreCase = true) }) { "A pack with that name already exists" }
+        val renamed = target.copy(name = name)
+        writePacks(packs.map { if (it.id == id) renamed else it })
+        return renamed
+    }
+
+    /** Removes the pack only; its stickers stay in the library with no pack. */
+    @Synchronized
+    fun deletePack(id: String): Boolean {
+        val packs = listPacks()
+        if (packs.none { it.id == id }) return false
+        writePacks(packs.filter { it.id != id })
+        writeIndex(list()) // list() maps the now-unknown packId to ""
+        return true
+    }
+
+    @Synchronized
+    fun setStickerPack(stickerId: String, packId: String): Boolean {
+        require(packId.isEmpty() || listPacks().any { it.id == packId }) { "Pack not found" }
+        val items = list().toMutableList()
+        val idx = items.indexOfFirst { it.id == stickerId }
+        if (idx < 0) return false
+        items[idx] = items[idx].copy(packId = packId)
+        writeIndex(items)
+        return true
+    }
+
+    private fun writePacks(packs: List<StickerPack>) {
+        stickersDir.mkdirs()
+        val arr = JSONArray()
+        packs.forEach { arr.put(it.toJson()) }
+        packsFile.writeText(arr.toString())
     }
 
     @Synchronized
@@ -73,6 +176,11 @@ class StickerStorage(private val rootDir: File) {
         return newVer
     }
 
+    /** How many old (pack-less) stickers the last save() removed to stay under the cap. */
+    @Volatile
+    var lastEvictedCount: Int = 0
+        private set
+
     @Synchronized
     fun save(
         name: String,
@@ -80,9 +188,17 @@ class StickerStorage(private val rootDir: File) {
         oggBytes: ByteArray,
         info: JSONObject,
         packName: String? = null,
-        publisher: String? = null
+        publisher: String? = null,
+        packId: String? = null
     ): SavedSticker {
         stickersDir.mkdirs()
+        lastEvictedCount = 0
+        val existing = list().toMutableList()
+        // Bounded storage: when full, the oldest sticker that is NOT in a pack makes room.
+        // Stickers in packs are never removed automatically.
+        if (existing.size >= MAX_SAVED_STICKERS && existing.none { it.packId.isBlank() }) {
+            throw IllegalStateException("My Stickers is full ($MAX_SAVED_STICKERS). Delete a sticker to make room.")
+        }
         val id = "stk_" + UUID.randomUUID().toString().replace("-", "").take(12)
         val webpName = "$id.webp"
         val oggName = "$id.ogg"
@@ -98,15 +214,17 @@ class StickerStorage(private val rootDir: File) {
             createdAt = System.currentTimeMillis(),
             webpFile = webpName,
             oggFile = if (oggBytes.isNotEmpty()) oggName else "",
-            info = info
+            info = info,
+            packId = packId?.takeIf { p -> listPacks().any { it.id == p } } ?: ""
         )
-        val existing = list().toMutableList()
         existing.add(0, item)
-        // Enforce bounded storage quota so local storage cannot grow unbounded
         while (existing.size > MAX_SAVED_STICKERS) {
-            val removed = existing.removeAt(existing.lastIndex)
+            val idx = existing.indexOfLast { it.packId.isBlank() && it.id != item.id }
+            if (idx < 0) break
+            val removed = existing.removeAt(idx)
             File(stickersDir, removed.webpFile).delete()
             if (removed.oggFile.isNotBlank()) File(stickersDir, removed.oggFile).delete()
+            lastEvictedCount++
         }
         writeIndex(existing)
         updatePackMeta(packName, publisher, bumpVersion = true)
@@ -116,6 +234,7 @@ class StickerStorage(private val rootDir: File) {
     @Synchronized
     fun list(): List<SavedSticker> {
         if (!indexFile.exists()) return emptyList()
+        val packIds = listPacks().map { it.id }.toSet()
         return try {
             val arr = JSONArray(indexFile.readText())
             val out = mutableListOf<SavedSticker>()
@@ -132,7 +251,8 @@ class StickerStorage(private val rootDir: File) {
                         createdAt = obj.optLong("createdAt", 0L),
                         webpFile = webp,
                         oggFile = if (ogg.isNotBlank() && File(stickersDir, ogg).exists()) ogg else "",
-                        info = obj.optJSONObject("info") ?: JSONObject()
+                        info = obj.optJSONObject("info") ?: JSONObject(),
+                        packId = obj.optString("packId", "").takeIf { it in packIds } ?: ""
                     )
                 )
             }
@@ -141,6 +261,45 @@ class StickerStorage(private val rootDir: File) {
             emptyList()
         }
     }
+
+    /** Stickers for one WhatsApp tray pack and whether that pack is animated. */
+    data class TraySet(val stickers: List<SavedSticker>, val animated: Boolean)
+
+    /**
+     * Stickers WhatsApp accepts in a tray pack: 512x512 WebP, animated <= 500 KB or still <= 100 KB,
+     * newest first, max 30. WhatsApp rejects a pack that mixes animated and still stickers, so a pack
+     * uses one kind only: the library pack ([packId] null) is always animated (its starter padding is
+     * animated); a user pack uses whichever kind it has more of.
+     */
+    @Synchronized
+    fun traySet(packId: String? = null): TraySet {
+        val eligible = list().filter { item ->
+            (packId == null || item.packId == packId) && item.info.optInt("lado", 512) == 512
+        }.mapNotNull { item ->
+            val f = findWebpByFileName(item.webpFile) ?: return@mapNotNull null
+            val anim = isAnimatedWebp(f)
+            val max = if (anim) MAX_TRAY_WEBP_BYTES else MAX_TRAY_STILL_WEBP_BYTES
+            if (f.length() in 1..max) item to anim else null
+        }
+        val animatedCount = eligible.count { it.second }
+        val animated = packId == null || animatedCount >= eligible.size - animatedCount
+        return TraySet(eligible.filter { it.second == animated }.map { it.first }.take(MAX_TRAY_STICKERS), animated)
+    }
+
+    fun trayStickers(packId: String? = null): List<SavedSticker> = traySet(packId).stickers
+
+    /** True when the WebP has a VP8X header with the animation flag set. */
+    private fun isAnimatedWebp(f: File): Boolean = try {
+        val head = ByteArray(21)
+        val n = f.inputStream().use { it.read(head) }
+        n == 21 && String(head, 12, 4, Charsets.US_ASCII) == "VP8X" && (head[20].toInt() and 0x02) != 0
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Changes whenever the pack's name or sticker set changes, so WhatsApp refreshes its cache. */
+    fun trayVersion(pack: StickerPack, stickers: List<SavedSticker>): String =
+        (pack.name + "|" + stickers.joinToString(",") { it.id }).hashCode().toUInt().toString()
 
     @Synchronized
     fun findWebpByFileName(fileName: String): File? {

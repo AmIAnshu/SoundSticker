@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.provider.MediaStore
+import android.view.HapticFeedbackConstants
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import com.soundsticker.app.BuildConfig
@@ -131,6 +132,27 @@ class StudioBridge(
     @JavascriptInterface
     fun setAppTheme(theme: String) {
         mainHandler.post { onSetAppTheme(theme) }
+    }
+
+    /** True while the studio shows a sheet or dialog; Android Back closes it before leaving the screen. */
+    @Volatile
+    var overlayOpen: Boolean = false
+        private set
+
+    @JavascriptInterface
+    fun setOverlayOpen(open: Boolean) {
+        overlayOpen = open
+    }
+
+    @JavascriptInterface
+    fun haptic(kind: String) {
+        val constant = when (kind) {
+            "tick" -> HapticFeedbackConstants.CLOCK_TICK
+            "confirm" -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+            "reject" -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+            else -> HapticFeedbackConstants.VIRTUAL_KEY
+        }
+        mainHandler.post { webView.performHapticFeedback(constant) }
     }
 
     @JavascriptInterface
@@ -334,18 +356,46 @@ class StudioBridge(
                     stickerStorage.updatePackMeta(customPackName, customPublisher, bumpVersion = false)
                 }
                 val (packName, _, _) = stickerStorage.getPackMeta()
-                val validCount = stickerStorage.list().count { item ->
-                    val f = stickerStorage.findWebpByFileName(item.webpFile)
-                    val side = item.info.optInt("lado", 512)
-                    f != null && f.length() in 1..500_000L && side == 512
-                }
+                // The library pack is padded with 2 starter stickers, so 1 sticker of your own is enough.
+                val validCount = stickerStorage.trayStickers().size
                 if (validCount == 0) {
-                    respond(reqId, JSONObject().put("ok", false).put("error", "Create at least 1 sticker first!"))
+                    val msg = if (stickerStorage.list().isEmpty()) "Create at least 1 sticker first!"
+                    else "The WhatsApp tray needs at least 1 video or GIF sticker. Photo stickers can go in their own pack."
+                    respond(reqId, JSONObject().put("ok", false).put("error", msg))
                     return@launch
                 }
                 mainHandler.post {
                     onAddPackToWhatsApp(reqId, StickerStorage.PACK_ID, packName)
                 }
+            } catch (e: Exception) {
+                respond(reqId, JSONObject().put("ok", false).put("error", e.message ?: "Failed to prepare sticker pack"))
+            }
+        }
+    }
+
+    /** Adds one user pack (pk_ id) to WhatsApp as its own tray pack. WhatsApp needs 3-30 stickers. */
+    @JavascriptInterface
+    fun addStickerPackToWhatsApp(reqId: String, packId: String) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (!StickerStorage.isValidPackId(packId)) throw IllegalArgumentException("Invalid pack")
+                val pack = stickerStorage.listPacks().firstOrNull { it.id == packId }
+                    ?: throw IllegalArgumentException("Pack not found")
+                val n = stickerStorage.trayStickers(packId).size
+                val inPack = stickerStorage.list().count { it.packId == packId }
+                val min = StickerStorage.MIN_TRAY_STICKERS
+                if (n < min) {
+                    val more = min - n
+                    val msg = if (inPack > n) {
+                        "WhatsApp needs at least $min stickers of one kind in a pack (all moving or all photos). " +
+                            "\"${pack.name}\" has $n usable, add $more more."
+                    } else {
+                        "WhatsApp needs at least $min stickers in a pack. \"${pack.name}\" has $n, add $more more."
+                    }
+                    respond(reqId, JSONObject().put("ok", false).put("error", msg))
+                    return@launch
+                }
+                mainHandler.post { onAddPackToWhatsApp(reqId, pack.id, pack.name) }
             } catch (e: Exception) {
                 respond(reqId, JSONObject().put("ok", false).put("error", e.message ?: "Failed to prepare sticker pack"))
             }
@@ -462,7 +512,7 @@ class StudioBridge(
     // --- Saved Sticker Library ---
 
     @JavascriptInterface
-    fun saveSticker(reqId: String, name: String, webpBase64: String, oggBase64: String, infoJson: String, packName: String, publisher: String) {
+    fun saveSticker(reqId: String, name: String, webpBase64: String, oggBase64: String, infoJson: String, packName: String, publisher: String, packId: String) {
         runAsync(reqId) {
             if (webpBase64.length > SecurityValidators.MAX_BASE64_STICKER_CHARS ||
                 oggBase64.length > SecurityValidators.MAX_BASE64_STICKER_CHARS
@@ -481,17 +531,22 @@ class StudioBridge(
                 }
                 b
             } else ByteArray(0)
-            val saved = stickerStorage.save(
-                name = name,
-                webpBytes = webpBytes,
-                oggBytes = oggBytes,
-                info = JSONObject(infoJson),
-                packName = packName.takeIf { it.isNotBlank() },
-                publisher = publisher.takeIf { it.isNotBlank() }
-            )
+            // Hold the storage lock so the eviction count belongs to this save.
+            val (saved, evicted) = synchronized(stickerStorage) {
+                stickerStorage.save(
+                    name = name,
+                    webpBytes = webpBytes,
+                    oggBytes = oggBytes,
+                    info = JSONObject(infoJson),
+                    packName = packName.takeIf { it.isNotBlank() },
+                    publisher = publisher.takeIf { it.isNotBlank() },
+                    packId = packId.takeIf { StickerStorage.isValidPackId(it) }
+                ) to stickerStorage.lastEvictedCount
+            }
             JSONObject().apply {
                 put("ok", true)
                 put("sticker", enrichStickerJson(saved.toJson()))
+                put("evicted", evicted)
             }
         }
     }
@@ -500,15 +555,53 @@ class StudioBridge(
     fun listStickers(reqId: String) {
         runAsync(reqId) {
             val arr = JSONArray()
-            stickerStorage.list().forEach { arr.put(enrichStickerJson(it.toJson())) }
+            val stickers = stickerStorage.list()
+            stickers.forEach { arr.put(enrichStickerJson(it.toJson())) }
+            val packsArr = JSONArray()
+            stickerStorage.listPacks().forEach { p ->
+                packsArr.put(p.toJson().put("count", stickers.count { it.packId == p.id }))
+            }
             val (packName, publisher, version) = stickerStorage.getPackMeta()
             JSONObject().apply {
                 put("ok", true)
                 put("stickers", arr)
+                put("packs", packsArr)
                 put("packName", packName)
                 put("publisher", publisher)
                 put("packVersion", version)
             }
+        }
+    }
+
+    @JavascriptInterface
+    fun createStickerPack(reqId: String, name: String) {
+        runAsync(reqId) {
+            JSONObject().put("ok", true).put("pack", stickerStorage.createPack(name).toJson())
+        }
+    }
+
+    @JavascriptInterface
+    fun renameStickerPack(reqId: String, packId: String, name: String) {
+        runAsync(reqId) {
+            require(StickerStorage.isValidPackId(packId)) { "Invalid pack" }
+            JSONObject().put("ok", true).put("pack", stickerStorage.renamePack(packId, name).toJson())
+        }
+    }
+
+    @JavascriptInterface
+    fun deleteStickerPack(reqId: String, packId: String) {
+        runAsync(reqId) {
+            require(StickerStorage.isValidPackId(packId)) { "Invalid pack" }
+            JSONObject().put("ok", stickerStorage.deletePack(packId))
+        }
+    }
+
+    @JavascriptInterface
+    fun setStickerPack(reqId: String, stickerId: String, packId: String) {
+        runAsync(reqId) {
+            require(StickerStorage.isValidStickerId(stickerId)) { "Invalid sticker" }
+            require(packId.isEmpty() || StickerStorage.isValidPackId(packId)) { "Invalid pack" }
+            JSONObject().put("ok", stickerStorage.setStickerPack(stickerId, packId))
         }
     }
 
