@@ -98,4 +98,23 @@ class AppUpdaterTest {
         assertFalse(SecurityValidators.isValidApkMagic("<html>not apk</html>".toByteArray()))
         assertFalse(SecurityValidators.isValidApkMagic(byteArrayOf(0x50, 0x4B)))
     }
+
+    @Test
+    fun parseAtomFeed_picksNewestStableAndroidTagWhenApiIsRateLimited() {
+        val atom = """
+        <feed><entry><link rel="alternate" type="text/html" href="https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.8.3"/></entry>
+        <entry><link href="https://github.com/AmIAnshu/SoundSticker/releases/tag/ios-v0.1.0-prototype"/></entry>
+        <entry><link href="https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.10.0-beta.1"/></entry>
+        <entry><link href="https://github.com/evil/SoundSticker/releases/tag/android-v9.9.9"/></entry>
+        <entry><link href="https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.8.2"/></entry></feed>
+        """.trimIndent()
+        val info = AppUpdater.parseAtomFeed(atom, "1.8.2")
+        assertTrue(info.hasUpdate)
+        assertEquals("1.8.3", info.latestVersion)
+        assertEquals("https://github.com/AmIAnshu/SoundSticker/releases/download/android-v1.8.3/SoundSticker-v1.8.3.apk", info.downloadUrl)
+        assertTrue(SecurityValidators.isAllowedUpdateApkUrl(info.downloadUrl))
+
+        assertFalse(AppUpdater.parseAtomFeed(atom, "1.8.3").hasUpdate)
+        assertFalse(AppUpdater.parseAtomFeed("<feed></feed>", "1.8.2").hasUpdate)
+    }
 }

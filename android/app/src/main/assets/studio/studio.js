@@ -230,6 +230,10 @@
   let dismissedUpdateTag = sessionStorage.getItem("ss_dismissed_update") || "";
 
   const WHATS_NEW_FLASH = {
+    "1.8.3": [
+      "Bug fixes: pack chips and Settings cards no longer cut off",
+      "Check for updates works on more networks (fixes HTTP 403)",
+    ],
     "1.8.2": [
       "New look: Settings tab, cleaner Home and result screen",
       "Sticker packs: group stickers and send a whole pack to yourself",

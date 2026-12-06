@@ -447,6 +447,9 @@ body.festive .btn--primary {
   flex-direction: column;
   gap: 14px;
 }
+/* Scroll containers are flex columns: children with overflow (chip row, rounded lists) would
+   otherwise shrink below their content height and get cut in half on short screens. */
+.home-hub > *, .lib-shell > * { flex-shrink: 0; }
 
 /* Home Hero Smart Bar */
 .hero-section { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -1564,7 +1567,7 @@ html[data-theme="light"] .toast.toast--err .ic { color: #ff8a80; }
 html[data-theme="light"] .toast .ic { color: #6fe3a3; }
 
 /* ============================================================ Settings tab */
-.settings-shell { gap: var(--sp-2); padding-bottom: 32px; }
+.settings-shell { gap: var(--sp-2); padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px)); }
 .settings-shell .lib-title { margin-bottom: var(--sp-2); }
 .settings-heading {
   margin: var(--sp-3) 2px 0;

@@ -45,6 +45,13 @@ data class UpdateInfo(
 object AppUpdater {
 
     private const val RELEASES_API_URL = "https://api.github.com/repos/AmIAnshu/SoundSticker/releases?per_page=10"
+    // Fallback when the API is rate limited (HTTP 403/429): the public Atom feed is served by
+    // github.com, not api.github.com, so it does not count against the 60 requests/hour per IP
+    // limit that phones behind a shared carrier IP hit quickly.
+    private const val RELEASES_ATOM_URL = "https://github.com/AmIAnshu/SoundSticker/releases.atom"
+    private const val RELEASE_DOWNLOAD_BASE = "https://github.com/AmIAnshu/SoundSticker/releases/download/"
+    private const val RELEASE_TAG_BASE = "https://github.com/AmIAnshu/SoundSticker/releases/tag/"
+    private val ATOM_TAG_RE = Regex("""/AmIAnshu/SoundSticker/releases/tag/(android-v\d+\.\d+\.\d+)(?=["<?#/]|$)""")
     private const val MAX_REDIRECT_HOPS = 5
     private val ANDROID_TAG_RE = Regex("^android-v(\\d+\\.\\d+\\.\\d+)$")
 
@@ -133,18 +140,72 @@ object AppUpdater {
         )
     }
 
+    /**
+     * Picks the newest stable android-vX.Y.Z tag from the releases Atom feed. The feed has no
+     * asset list, so the APK URL follows the release naming (SoundSticker-vX.Y.Z.apk); the
+     * download is still host-checked and signature-verified like any other update.
+     */
+    fun parseAtomFeed(atomXml: String, currentVersion: String): UpdateInfo {
+        var bestTag = ""
+        var bestVersion = ""
+        for (m in ATOM_TAG_RE.findAll(atomXml)) {
+            val tag = m.groupValues[1]
+            val version = tag.removePrefix("android-v")
+            if (bestVersion.isEmpty() || compareVersions(version, bestVersion) > 0) {
+                bestTag = tag
+                bestVersion = version
+            }
+        }
+        if (bestTag.isEmpty()) {
+            return UpdateInfo(currentVersion, false, currentVersion, "android-v$currentVersion", "", "", "", 0L)
+        }
+        val apkUrl = "$RELEASE_DOWNLOAD_BASE$bestTag/SoundSticker-v$bestVersion.apk"
+        return UpdateInfo(
+            currentVersion = currentVersion,
+            hasUpdate = compareVersions(bestVersion, currentVersion) > 0,
+            latestVersion = bestVersion,
+            tagName = bestTag,
+            releaseNotes = "",
+            downloadUrl = if (SecurityValidators.isAllowedUpdateApkUrl(apkUrl)) apkUrl else "",
+            releaseUrl = "$RELEASE_TAG_BASE$bestTag",
+            apkSizeBytes = 0L,
+        )
+    }
+
     fun checkForUpdate(currentVersion: String): UpdateInfo {
         val req = Request.Builder()
             .url(RELEASES_API_URL)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "SoundSticker-Android/$currentVersion")
             .build()
-        apiClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("Update check failed (HTTP ${resp.code})")
+        val apiFailure: String = try {
+            apiClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val body = resp.body?.string().orEmpty()
+                    return parseLatestAndroidRelease(body, currentVersion)
+                }
+                "HTTP ${resp.code}"
             }
-            val body = resp.body?.string().orEmpty()
-            return parseLatestAndroidRelease(body, currentVersion)
+        } catch (e: java.io.IOException) {
+            e.message ?: "network error"
+        }
+        return try {
+            checkViaAtomFeed(currentVersion)
+        } catch (e: Exception) {
+            throw IllegalStateException("Couldn't reach GitHub to check for updates ($apiFailure). Try again in a few minutes.")
+        }
+    }
+
+    private fun checkViaAtomFeed(currentVersion: String): UpdateInfo {
+        val req = Request.Builder()
+            .url(RELEASES_ATOM_URL)
+            .header("Accept", "application/atom+xml")
+            .header("User-Agent", "SoundSticker-Android/$currentVersion")
+            .build()
+        apiClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+            val body = resp.body?.string().orEmpty().take(512 * 1024)
+            return parseAtomFeed(body, currentVersion)
         }
     }
 
