@@ -230,6 +230,9 @@
   let dismissedUpdateTag = sessionStorage.getItem("ss_dismissed_update") || "";
 
   const WHATS_NEW_FLASH = {
+    "1.8.4": [
+      "Fixed \"This video is not available\" when loading YouTube videos",
+    ],
     "1.8.3": [
       "Bug fixes: pack chips and Settings cards no longer cut off",
       "Check for updates works on more networks (fixes HTTP 403)",

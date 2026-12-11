@@ -204,6 +204,44 @@ class ProvidersAndStorageTest {
         assertEquals("https://rr1---sn.googlevideo.com/videoplayback?itag=18", best.getString("url"))
     }
 
+    @Test
+    fun selectAdaptivePair_picksH264VideoAndDefaultAacWhenNoMuxedStream() {
+        fun fmt(itag: Int, mime: String, url: String?, height: Int = 0, defaultTrack: Boolean? = null) =
+            JSONObject().put("itag", itag).put("mimeType", mime).put("height", height).apply {
+                if (url != null) put("url", url)
+                if (defaultTrack != null) put("audioTrack", JSONObject().put("audioIsDefault", defaultTrack))
+            }
+        val gv = "https://rr1---sn.googlevideo.com/videoplayback?itag="
+        val player = JSONObject().put(
+            "streamingData",
+            JSONObject()
+                .put("formats", JSONArray())
+                .put(
+                    "adaptiveFormats",
+                    JSONArray()
+                        .put(fmt(137, "video/mp4; codecs=\"avc1.640028\"", gv + "137", 1080))
+                        .put(fmt(396, "video/mp4; codecs=\"av01.0.01M.08\"", gv + "396", 360))
+                        .put(fmt(134, "video/mp4; codecs=\"avc1.4d401e\"", "https://evil.example.com/v?itag=134", 360))
+                        .put(fmt(133, "video/mp4; codecs=\"avc1.4d4015\"", gv + "133", 240))
+                        .put(fmt(140, "audio/mp4; codecs=\"mp4a.40.2\"", gv + "140dub", defaultTrack = false))
+                        .put(fmt(140, "audio/mp4; codecs=\"mp4a.40.2\"", gv + "140orig", defaultTrack = true))
+                        .put(fmt(251, "audio/webm; codecs=\"opus\"", gv + "251"))
+                )
+        )
+        assertNull(YouTubeProvider.selectBestMuxedFormat(player))
+        val pair = YouTubeProvider.selectAdaptivePair(player)
+        assertNotNull(pair)
+        // 134 is skipped because its URL is not on googlevideo.com; AV1 is never chosen.
+        assertEquals(gv + "133", pair!!.first.getString("url"))
+        assertEquals(gv + "140orig", pair.second.getString("url"))
+
+        val videoOnly = JSONObject().put(
+            "streamingData",
+            JSONObject().put("adaptiveFormats", JSONArray().put(fmt(133, "video/mp4; codecs=\"avc1\"", gv + "133", 240)))
+        )
+        assertNull(YouTubeProvider.selectAdaptivePair(videoOnly))
+    }
+
     // --- MyInstantsProvider ---
 
     @Test

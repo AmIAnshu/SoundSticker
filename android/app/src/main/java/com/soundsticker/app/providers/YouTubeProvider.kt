@@ -75,7 +75,11 @@ data class YouTubeStreamInfo(
     val url: String,
     val itag: Int,
     val mimeType: String,
-    val contentLength: Long?
+    val contentLength: Long?,
+    /** Set when YouTube only offers separate streams: audio is downloaded too and muxed in. */
+    val audioUrl: String? = null,
+    val audioContentLength: Long? = null,
+    val userAgent: String = YouTubeProvider.ANDROID_UA,
 )
 
 class YouTubeProvider(
@@ -83,6 +87,11 @@ class YouTubeProvider(
 ) {
     companion object {
         const val ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 15) gzip"
+        const val ANDROID_VR_UA = "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+        private const val RANGE_CHUNK_BYTES = 4L * 1024L * 1024L
+        // Adaptive H.264 video, smallest first that still looks fine as a sticker source.
+        private val PREFERRED_VIDEO_ITAGS = listOf(134, 133, 135, 160)
+        private val PREFERRED_AUDIO_ITAGS = listOf(140, 139)
         const val CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         const val MAX_VIDEO_BYTES = 80L * 1024L * 1024L
 
@@ -354,6 +363,36 @@ class YouTubeProvider(
             return direct.first()
         }
 
+        /**
+         * YouTube now serves most videos only as separate video and audio streams (no itag 18).
+         * Picks an H.264 MP4 video stream around 360p and an AAC audio stream, both with direct
+         * URLs on allowed hosts. For multi-language videos the default audio track is preferred.
+         */
+        fun selectAdaptivePair(playerJson: JSONObject): Pair<JSONObject, JSONObject>? {
+            val formats = playerJson.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats") ?: return null
+            val videos = mutableListOf<JSONObject>()
+            val audios = mutableListOf<JSONObject>()
+            for (i in 0 until formats.length()) {
+                val f = formats.optJSONObject(i) ?: continue
+                if (!SecurityValidators.isAllowedVideoStreamUrl(f.optString("url", ""))) continue
+                val mime = f.optString("mimeType", "").lowercase()
+                when {
+                    mime.startsWith("video/mp4") && mime.contains("avc1") -> videos.add(f)
+                    mime.startsWith("audio/mp4") && mime.contains("mp4a") -> audios.add(f)
+                }
+            }
+            val video = PREFERRED_VIDEO_ITAGS.firstNotNullOfOrNull { tag -> videos.firstOrNull { it.optInt("itag") == tag } }
+                ?: videos.filter { it.optInt("height", 0) in 1..480 }.maxByOrNull { it.optInt("height", 0) }
+                ?: return null
+            fun isDefaultTrack(f: JSONObject): Boolean =
+                f.optJSONObject("audioTrack")?.optBoolean("audioIsDefault", true) ?: true
+            val audio = PREFERRED_AUDIO_ITAGS.firstNotNullOfOrNull { tag ->
+                audios.firstOrNull { it.optInt("itag") == tag && isDefaultTrack(it) }
+                    ?: audios.firstOrNull { it.optInt("itag") == tag }
+            } ?: audios.firstOrNull() ?: return null
+            return video to audio
+        }
+
         private fun parseQuery(rawQuery: String?): Map<String, String> {
             if (rawQuery.isNullOrBlank()) return emptyMap()
             val out = mutableMapOf<String, String>()
@@ -505,20 +544,29 @@ class YouTubeProvider(
                 put("clientName", "ANDROID")
                 put("clientVersion", "20.10.38")
                 put("androidSdkVersion", 35)
+                put("osName", "Android")
+                put("osVersion", "15")
                 put("hl", "en")
                 put("gl", "US")
-            },
+            } to ANDROID_UA,
             JSONObject().apply {
-                put("clientName", "ANDROID_TESTSUITE")
-                put("clientVersion", "1.9")
-                put("androidSdkVersion", 30)
+                put("clientName", "ANDROID_VR")
+                put("clientVersion", "1.62.27")
+                put("deviceMake", "Oculus")
+                put("deviceModel", "Quest 3")
+                put("androidSdkVersion", 32)
+                put("osName", "Android")
+                put("osVersion", "12L")
                 put("hl", "en")
                 put("gl", "US")
-            }
+            } to ANDROID_VR_UA,
         )
 
-        var lastError = "Could not load video stream from YouTube"
-        for (client in clients) {
+        // Keep the first client's error: it is the most relevant (a later fallback client
+        // often reports a generic "This video is not available" that hides the real cause).
+        var firstError: String? = null
+        fun fail(msg: String) { if (firstError == null) firstError = msg }
+        for ((client, ua) in clients) {
             try {
                 val payload = JSONObject().apply {
                     put("videoId", videoId)
@@ -526,27 +574,47 @@ class YouTubeProvider(
                 }
                 val req = Request.Builder()
                     .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-                    .header("User-Agent", ANDROID_UA)
+                    .header("User-Agent", ua)
                     .post(payload.toString().toRequestBody(JSON_MEDIA))
                     .build()
                 http.newCall(req).execute().use { res ->
                     if (!res.isSuccessful) {
-                        lastError = "YouTube player API HTTP ${res.code}"
+                        fail("YouTube player API HTTP ${res.code}")
                         return@use
                     }
                     val json = JSONObject(res.body?.string() ?: "{}")
                     val status = json.optJSONObject("playabilityStatus")?.optString("status", "")
                     if (status != "OK") {
-                        lastError = json.optJSONObject("playabilityStatus")?.optString("reason", "")
-                            ?.takeIf { it.isNotBlank() } ?: "Video unavailable ($status)"
-                        return@use
-                    }
-                    val fmt = selectBestMuxedFormat(json)
-                    if (fmt == null) {
-                        lastError = "No playable MP4 stream found for this video"
+                        fail(
+                            json.optJSONObject("playabilityStatus")?.optString("reason", "")
+                                ?.takeIf { it.isNotBlank() } ?: "Video unavailable ($status)"
+                        )
                         return@use
                     }
                     val details = json.optJSONObject("videoDetails")
+                    val title = details?.optString("title", "")?.ifBlank { "YouTube ($videoId)" } ?: "YouTube ($videoId)"
+                    val fmt = selectBestMuxedFormat(json)
+                    if (fmt == null) {
+                        val pair = selectAdaptivePair(json)
+                        if (pair == null) {
+                            fail("No playable MP4 stream found for this video")
+                            return@use
+                        }
+                        val (v, a) = pair
+                        return YouTubeStreamInfo(
+                            videoId = videoId,
+                            title = title,
+                            author = details?.optString("author", "") ?: "",
+                            durationSec = details?.optString("lengthSeconds", "")?.toIntOrNull(),
+                            url = v.getString("url"),
+                            itag = v.optInt("itag", 134),
+                            mimeType = "video/mp4",
+                            contentLength = v.optString("contentLength", "").toLongOrNull(),
+                            audioUrl = a.getString("url"),
+                            audioContentLength = a.optString("contentLength", "").toLongOrNull(),
+                            userAgent = ua,
+                        )
+                    }
                     return YouTubeStreamInfo(
                         videoId = videoId,
                         title = details?.optString("title", "")?.ifBlank { "YouTube ($videoId)" } ?: "YouTube ($videoId)",
@@ -555,14 +623,15 @@ class YouTubeProvider(
                         url = fmt.getString("url"),
                         itag = fmt.optInt("itag", 18),
                         mimeType = fmt.optString("mimeType", "video/mp4").substringBefore(";").trim(),
-                        contentLength = fmt.optString("contentLength", "").toLongOrNull()
+                        contentLength = fmt.optString("contentLength", "").toLongOrNull(),
+                        userAgent = ua,
                     )
                 }
             } catch (e: Exception) {
-                lastError = e.message ?: lastError
+                fail(e.message ?: "Could not load video stream from YouTube")
             }
         }
-        throw IOException(lastError)
+        throw IOException(firstError ?: "Could not load video stream from YouTube")
     }
 
     /**
@@ -580,12 +649,15 @@ class YouTubeProvider(
         if (stream.contentLength != null && stream.contentLength > MAX_VIDEO_BYTES) {
             throw IOException("Video is too large (${stream.contentLength / 1_000_000} MB, max 80 MB). Try a shorter clip.")
         }
+        if (stream.audioUrl != null) {
+            return downloadAdaptiveAndMux(stream, targetFile, onCallCreated, onProgress)
+        }
         // Follow up to 3 redirects ONLY if every target remains on *.googlevideo.com (blocks SSRF redirect pivots)
         var currentUrl = stream.url
         for (hop in 0..3) {
             val req = Request.Builder()
                 .url(currentUrl)
-                .header("User-Agent", ANDROID_UA)
+                .header("User-Agent", stream.userAgent)
                 .get()
                 .build()
             val call = http.newCall(req)
@@ -633,6 +705,126 @@ class YouTubeProvider(
                 onProgress(loaded, maxOf(loaded, total))
                 return loaded
             }
+        }
+        throw IOException("Too many redirects while downloading video")
+    }
+
+    private fun downloadAdaptiveAndMux(
+        stream: YouTubeStreamInfo,
+        targetFile: File,
+        onCallCreated: (Call) -> Unit,
+        onProgress: (loaded: Long, total: Long) -> Unit,
+    ): Long {
+        val audioUrl = stream.audioUrl ?: throw IOException("Missing audio stream")
+        if (!SecurityValidators.isAllowedVideoStreamUrl(audioUrl)) {
+            throw SecurityException("Blocked untrusted audio stream URL")
+        }
+        val total = (stream.contentLength ?: 0L) + (stream.audioContentLength ?: 0L)
+        if (total > MAX_VIDEO_BYTES) {
+            throw IOException("Video is too large (${total / 1_000_000} MB, max 80 MB). Try a shorter clip.")
+        }
+        targetFile.parentFile?.mkdirs()
+        val videoPart = File(targetFile.parentFile, targetFile.name + ".v.part")
+        val audioPart = File(targetFile.parentFile, targetFile.name + ".a.part")
+        try {
+            val videoBytes = downloadRanged(stream.url, stream.userAgent, videoPart, 0L, onCallCreated) { n ->
+                onProgress(n, total)
+            }
+            val audioBytes = downloadRanged(audioUrl, stream.userAgent, audioPart, videoBytes, onCallCreated) { n ->
+                onProgress(videoBytes + n, maxOf(total, videoBytes + n))
+            }
+            MediaMux.muxVideoAndAudio(videoPart, audioPart, targetFile)
+            val done = videoBytes + audioBytes
+            onProgress(done, done)
+            return targetFile.length()
+        } finally {
+            videoPart.delete()
+            audioPart.delete()
+        }
+    }
+
+    /**
+     * Downloads [url] in Range chunks (YouTube throttles large single requests for adaptive
+     * streams). Every request and redirect stays on allowed googlevideo hosts.
+     */
+    private fun downloadRanged(
+        url: String,
+        userAgent: String,
+        target: File,
+        alreadyLoaded: Long,
+        onCallCreated: (Call) -> Unit,
+        onProgress: (Long) -> Unit,
+    ): Long {
+        var loaded = 0L
+        var lastReport = 0L
+        FileOutputStream(target).use { out ->
+            while (true) {
+                val res = openValidated(url, userAgent, "bytes=$loaded-${loaded + RANGE_CHUNK_BYTES - 1}", onCallCreated)
+                var fullBody = false
+                var totalLen = -1L
+                res.use {
+                    if (res.code == 416 && loaded > 0) return loaded
+                    if (!res.isSuccessful) throw IOException("Video download failed (HTTP ${res.code})")
+                    fullBody = res.code == 200
+                    totalLen = res.header("Content-Range")?.substringAfter('/', "")?.toLongOrNull() ?: -1L
+                    val body = res.body ?: throw IOException("Empty video stream")
+                    var chunkRead = 0L
+                    body.byteStream().use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n == -1) break
+                            loaded += n
+                            chunkRead += n
+                            if (alreadyLoaded + loaded > MAX_VIDEO_BYTES) {
+                                throw IOException("Video exceeded 80 MB limit. Try a shorter clip.")
+                            }
+                            out.write(buf, 0, n)
+                            val now = System.currentTimeMillis()
+                            if (now - lastReport >= 120) {
+                                lastReport = now
+                                onProgress(loaded)
+                            }
+                        }
+                    }
+                    if (chunkRead == 0L) fullBody = true
+                }
+                if (fullBody || (totalLen in 1..loaded)) break
+            }
+        }
+        onProgress(loaded)
+        if (loaded == 0L) throw IOException("Empty video stream")
+        return loaded
+    }
+
+    private fun openValidated(
+        startUrl: String,
+        userAgent: String,
+        range: String,
+        onCallCreated: (Call) -> Unit,
+    ): okhttp3.Response {
+        var currentUrl = startUrl
+        for (hop in 0..3) {
+            if (!SecurityValidators.isAllowedVideoStreamUrl(currentUrl)) {
+                throw SecurityException("Blocked redirect to untrusted video host")
+            }
+            val req = Request.Builder()
+                .url(currentUrl)
+                .header("User-Agent", userAgent)
+                .header("Range", range)
+                .get()
+                .build()
+            val call = http.newCall(req)
+            onCallCreated(call)
+            val res = call.execute()
+            if (res.code in 301..308) {
+                val loc = res.header("Location")
+                res.close()
+                if (loc == null) throw IOException("Video redirect missing Location header")
+                currentUrl = URI(currentUrl).resolve(loc).toString()
+                continue
+            }
+            return res
         }
         throw IOException("Too many redirects while downloading video")
     }
