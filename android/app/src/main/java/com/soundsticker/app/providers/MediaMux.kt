@@ -85,6 +85,66 @@ object MediaMux {
         }
     }
 
+    /**
+     * Copies the first audio track from an MP4/Reel file into an .m4a (MPEG-4 audio) container
+     * without re-encoding. Cleans up [outFile] on failure.
+     */
+    fun extractAudioTrack(mp4File: File, outFile: File) {
+        val ex = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        var started = false
+        var ok = false
+        try {
+            ex.setDataSource(mp4File.absolutePath)
+            val aIn = findTrack(ex, "audio/") ?: throw IOException("No audio track found in this video")
+            ex.selectTrack(aIn)
+            val aFormat = ex.getTrackFormat(aIn)
+
+            outFile.delete()
+            val m = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = m
+            val aOut = m.addTrack(aFormat)
+            m.start()
+            started = true
+
+            val buf = ByteBuffer.allocate(bufferSize(aFormat))
+            val info = MediaCodec.BufferInfo()
+            var written = 0
+            var lastPtsUs = -1L
+            while (true) {
+                val sampleTime = ex.sampleTime
+                if (sampleTime < 0) break
+                buf.clear()
+                val size = ex.readSampleData(buf, 0)
+                if (size < 0) break
+                val safePtsUs = if (lastPtsUs >= 0L && sampleTime < lastPtsUs) lastPtsUs else sampleTime
+                lastPtsUs = safePtsUs
+                info.offset = 0
+                info.size = size
+                info.presentationTimeUs = safePtsUs
+                info.flags = if (ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) {
+                    MediaCodec.BUFFER_FLAG_KEY_FRAME
+                } else {
+                    0
+                }
+                m.writeSampleData(aOut, buf, info)
+                written++
+                ex.advance()
+            }
+            if (written == 0) throw IOException("Audio track was empty")
+            m.stop()
+            started = false
+            ok = true
+        } finally {
+            if (started) {
+                try { muxer?.stop() } catch (_: Exception) {}
+            }
+            try { muxer?.release() } catch (_: Exception) {}
+            ex.release()
+            if (!ok) outFile.delete()
+        }
+    }
+
     private fun findTrack(ex: MediaExtractor, mimePrefix: String): Int? {
         for (i in 0 until ex.trackCount) {
             val mime = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue

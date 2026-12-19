@@ -2,10 +2,11 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://i.ytimg.com https://yt3.ggpht.com https://lh3.googleusercontent.com; media-src 'self' blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://i.ytimg.com https://yt3.ggpht.com https://lh3.googleusercontent.com https://api.memegen.link https://i.imgflip.com https://cdn.stickers.gg; media-src 'self' blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>SoundSticker</title>
   <link rel="stylesheet" href="./studio.css" />
+  <link rel="stylesheet" href="./addons.css" />
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -556,6 +557,170 @@
     </div>
   </main>
 
+  <!-- REGULAR STICKERS SECTION (Local Import, Meme Templates, Online Sticker Packs) -->
+  <main id="sectionNormal" class="main-wrap hidden">
+    <div class="addon-shell">
+      <div class="addon-head">
+        <div>
+          <h2 class="addon-title">Regular Stickers</h2>
+          <p class="addon-sub">Silent WhatsApp stickers &amp; online packs</p>
+        </div>
+      </div>
+
+      <div class="addon-pack-bar">
+        <span class="addon-pack-label">Save to pack</span>
+        <select id="nsPackSelect" class="addon-pack-select" aria-label="Target sticker pack"></select>
+        <input id="nsNewPackIn" type="text" class="text-in addon-pack-input" maxlength="40" placeholder="New pack" aria-label="New pack name" />
+        <button id="nsNewPackBtn" class="btn btn--secondary btn--sm" type="button">Add</button>
+      </div>
+
+      <div class="addon-tabs" role="tablist" aria-label="Regular sticker sources">
+        <button type="button" class="addon-tab on" data-ns-tab="local">Local Import</button>
+        <button type="button" class="addon-tab" data-ns-tab="memes">Memes</button>
+        <button type="button" class="addon-tab" data-ns-tab="packs">Packs</button>
+      </div>
+
+      <div id="nsStatus" class="addon-banner hidden" role="status" aria-live="polite"></div>
+
+      <!-- Subtab: Local Import -->
+      <div id="nsPanelLocal" class="addon-card">
+        <button id="nsPickLocalBtn" class="btn btn--primary btn--block" type="button">Pick Image, GIF, or Short Video</button>
+        <div id="nsLocalPreview" class="ns-local-preview hidden"></div>
+        <div class="addon-seg-2" role="group" aria-label="Framing mode">
+          <button type="button" class="addon-tab on" data-ns-fit="ajustar">Fit (transparent pad)</button>
+          <button type="button" class="addon-tab" data-ns-fit="recortar">Fill 1:1</button>
+        </div>
+        <input id="nsLocalTitle" type="text" class="text-in" maxlength="64" placeholder="Sticker name" aria-label="Sticker name" />
+        <button id="nsLocalCaptionBtn" class="btn btn--secondary btn--block hidden" type="button">Add captions</button>
+        <button id="nsLocalSaveBtn" class="btn btn--secondary btn--block" type="button" disabled>Save to My Stickers</button>
+      </div>
+
+      <!-- Subtab: Meme Templates & Sticker Search -->
+      <div id="nsPanelMemes" class="addon-stack hidden">
+        <div class="addon-search-row">
+          <div class="smart-bar grow">
+            <input id="nsSearchIn" type="search" class="smart-in" placeholder="Search meme templates or stickers (e.g. cat)…" aria-label="Search meme templates or stickers" />
+            <button id="nsSearchBtn" class="btn btn--primary btn--sm" type="button">Go</button>
+          </div>
+        </div>
+        <div class="addon-sub">Tap a meme template to add custom captions, or tap a sticker to save it.</div>
+        <div id="nsMemeGrid" class="ns-grid"></div>
+      </div>
+
+      <!-- Subtab: Online Sticker Packs -->
+      <div id="nsPanelPacks" class="addon-stack hidden">
+        <div id="nsPackListWrap" class="addon-stack">
+          <div class="addon-search-row">
+            <div class="smart-bar grow">
+              <input id="nsPackSearchIn" type="search" class="smart-in" placeholder="Search sticker packs (e.g. cat, pepe)…" aria-label="Search sticker packs" enterkeyhint="search" />
+              <button id="nsPackSearchClearBtn" class="ns-search-clear hidden" type="button" aria-label="Clear pack search">×</button>
+              <button id="nsPackSearchBtn" class="btn btn--primary btn--sm" type="button">Go</button>
+            </div>
+          </div>
+          <div class="addon-seg-2" role="tablist" aria-label="Pack sort">
+            <button type="button" class="addon-tab on" data-ns-pack-tag="trending">Trending</button>
+            <button type="button" class="addon-tab" data-ns-pack-tag="latest">Latest</button>
+          </div>
+          <div id="nsPackList" class="ns-pack-list"></div>
+          <button id="nsPacksMoreBtn" class="btn btn--secondary btn--block hidden" type="button">Load more packs</button>
+        </div>
+
+        <div id="nsPackDetail" class="addon-stack hidden">
+          <div class="ns-detail-hdr">
+            <button id="nsDetailBackBtn" class="btn btn--secondary btn--sm" type="button">Back</button>
+            <div class="grow" style="min-width:0">
+              <div id="nsDetailTitle" class="ns-pack-card-title"></div>
+              <div id="nsDetailSub" class="addon-sub"></div>
+            </div>
+          </div>
+          <div id="nsDetailWarn" class="addon-banner addon-banner--warn hidden"></div>
+          <div class="ns-detail-actions">
+            <button id="nsImportPackBtn" class="btn btn--primary grow" type="button">Download pack</button>
+            <button id="nsAddWaBtn" class="btn btn--secondary hidden" type="button">Add to WhatsApp</button>
+          </div>
+          <div id="nsImportProgressWrap" class="dl-progress-wrap hidden">
+            <div class="bar"><div id="nsImportBarIn"></div></div>
+            <div class="dl-progress-row">
+              <span id="nsImportPhase">Downloading…</span>
+              <button id="nsCancelImportBtn" class="btn btn--secondary btn--sm" type="button">Cancel</button>
+            </div>
+          </div>
+          <div id="nsDetailGrid" class="ns-grid"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- DOWNLOADER SECTION (YouTube with quality picker, Instagram Reels instant, .m4a audio only) -->
+  <main id="sectionDownloader" class="main-wrap hidden">
+    <div class="addon-shell">
+      <div class="addon-head">
+        <div>
+          <h2 class="addon-title">Download</h2>
+          <p class="addon-sub">YouTube videos &amp; Instagram Reels to Gallery</p>
+        </div>
+      </div>
+
+      <div class="addon-seg-2" role="tablist" aria-label="Download format">
+        <button type="button" class="addon-tab on" data-dl-mode="video">Video (MP4)</button>
+        <button type="button" class="addon-tab" data-dl-mode="audio">Audio Only (.m4a)</button>
+      </div>
+
+      <div class="addon-card">
+        <div class="smart-bar">
+          <input id="dlInput" type="search" class="smart-in" autocomplete="off" placeholder="Paste YT / Reel link or search YouTube" aria-label="YouTube or Instagram Reel link" />
+          <button id="dlPasteBtn" class="btn btn--icon btn--plain" type="button" aria-label="Paste link"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg></button>
+          <button id="dlGoBtn" class="btn btn--primary btn--sm" type="button">Go</button>
+        </div>
+        <div class="addon-sub">Instagram Reels download instantly. YouTube videos show quality options (up to 250 MB).</div>
+      </div>
+
+      <div id="dlStatus" class="addon-banner hidden" role="status" aria-live="polite"></div>
+
+      <div id="dlProbeCard" class="dl-probe-card hidden">
+        <div class="dl-probe-top">
+          <img id="dlProbeThumb" class="dl-probe-thumb hidden" alt="" />
+          <div class="grow" style="min-width:0">
+            <div id="dlProbeTitle" class="dl-probe-title"></div>
+            <div id="dlProbeMeta" class="dl-probe-meta"></div>
+          </div>
+        </div>
+        <div id="dlQualityWrap" class="addon-stack-sm hidden">
+          <div class="addon-sub" style="font-weight:600">Select video quality</div>
+          <div id="dlQualityGrid" class="dl-quality-grid"></div>
+        </div>
+        <button id="dlStartBtn" class="btn btn--primary btn--block" type="button">Download</button>
+      </div>
+
+      <div id="dlProgressWrap" class="addon-card dl-progress-wrap hidden">
+        <div class="bar"><div id="dlBarIn"></div></div>
+        <div class="dl-progress-row">
+          <span id="dlPhase">Downloading…</span>
+          <span id="dlPct" class="num"></span>
+        </div>
+        <button id="dlCancelBtn" class="btn btn--secondary btn--sm" type="button">Cancel</button>
+      </div>
+
+      <div id="dlResultCard" class="addon-card hidden">
+        <div id="dlResultTitle" class="ns-pack-card-title">Saved to Gallery</div>
+        <div id="dlResultSub" class="addon-sub"></div>
+        <div class="dl-result-actions">
+          <button id="dlShareBtn" class="btn btn--primary btn--sm" type="button">Share</button>
+        </div>
+      </div>
+
+      <div id="dlSearchResults" class="dl-history-list hidden"></div>
+
+      <div id="dlHistoryWrap" class="addon-stack-md hidden">
+        <div class="addon-head">
+          <span class="section-heading">Recent downloads</span>
+          <button id="dlClearHistoryBtn" class="btn btn--ghost btn--sm" type="button">Clear</button>
+        </div>
+        <div id="dlHistoryList" class="dl-history-list"></div>
+      </div>
+    </div>
+  </main>
+
   <!-- MY STICKERS LIBRARY -->
   <main id="sectionLibrary" class="main-wrap hidden">
     <div class="lib-shell">
@@ -890,11 +1055,61 @@
     </div>
   </div>
 
+  <!-- MOVABLE MULTI-TEXT CAPTION EDITOR MODAL (Memes & Local Images) -->
+  <div id="nsCaptionModal" class="modal-backdrop hidden">
+    <div class="modal-sheet ns-caption-sheet" role="dialog" aria-modal="true" aria-labelledby="nsCaptionTitle">
+      <div class="sheet-handle"></div>
+      <div class="ns-caption-hdr">
+        <div id="nsCaptionTitle" class="sheet-title" style="margin:0">Edit sticker</div>
+        <button id="nsCapCloseBtn" class="btn btn--icon" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="ns-caption-preview-wrap">
+        <canvas id="nsCaptionCanvas" class="ns-caption-canvas" width="512" height="512" aria-label="Sticker caption preview"></canvas>
+      </div>
+      <div class="addon-sub" style="text-align:center">Drag text on the preview to move it anywhere</div>
+      <div class="ns-cap-layers-bar">
+        <div id="nsCapLayers" class="ns-cap-layer-pills" role="tablist" aria-label="Text layers"></div>
+        <button id="nsCapAddLayerBtn" class="btn btn--secondary btn--sm" type="button">+ Text</button>
+        <button id="nsCapDeleteLayerBtn" class="btn btn--ghost btn--sm" type="button" aria-label="Delete selected text">Del</button>
+      </div>
+      <textarea id="nsCapTextIn" class="text-in ns-cap-textarea" rows="2" maxlength="120" placeholder="Type caption text (Enter for new line)" aria-label="Selected caption text"></textarea>
+      <div id="nsCapFontRow" class="ns-cap-font-row" role="radiogroup" aria-label="Font style"></div>
+      <div class="ns-caption-row">
+        <div class="ns-caption-slider-wrap">
+          <span class="addon-pack-label">Size</span>
+          <input id="nsCapSizeIn" class="ns-caption-slider" type="range" min="24" max="72" step="2" value="44" aria-label="Caption font size" />
+          <span id="nsCapSizeVal" class="muted num">44px</span>
+        </div>
+        <div class="ns-color-chips" role="radiogroup" aria-label="Text color">
+          <button type="button" class="ns-color-chip ns-color-chip--white on" data-ns-cap-color="#ffffff" aria-label="White text"></button>
+          <button type="button" class="ns-color-chip ns-color-chip--yellow" data-ns-cap-color="#ffd400" aria-label="Yellow text"></button>
+          <button type="button" class="ns-color-chip ns-color-chip--black" data-ns-cap-color="#111111" aria-label="Black text"></button>
+          <button type="button" class="ns-color-chip ns-color-chip--red" data-ns-cap-color="#ff3b30" aria-label="Red text"></button>
+          <button type="button" class="ns-color-chip ns-color-chip--cyan" data-ns-cap-color="#32d2ff" aria-label="Cyan text"></button>
+        </div>
+        <button id="nsCapOutlineBtn" class="btn btn--secondary btn--sm" type="button" aria-pressed="true">Outline: On</button>
+      </div>
+      <div class="addon-seg-2" role="group" aria-label="Sticker framing mode">
+        <button type="button" class="addon-tab on" data-ns-cap-fit="ajustar">Fit (pad)</button>
+        <button type="button" class="addon-tab" data-ns-cap-fit="recortar">Fill 1:1</button>
+      </div>
+      <input id="nsCapNameIn" type="text" class="text-in" maxlength="64" placeholder="Sticker name" aria-label="Sticker name" />
+      <div id="nsCapStatus" class="addon-banner hidden" role="status" aria-live="polite"></div>
+      <div class="ns-detail-actions">
+        <button id="nsCapCancelBtn" class="btn btn--secondary" type="button">Cancel</button>
+        <button id="nsCapSaveBtn" class="btn btn--primary grow" type="button">Save sticker</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toastBar" class="toast hidden" role="status" aria-live="polite"></div>
 
   <audio id="auxAudio" preload="auto"></audio>
   <script src="./convert.js"></script>
   <script src="./festive.js"></script>
   <script src="./studio.js"></script>
+  <script src="./caption-editor.js"></script>
+  <script src="./normal-stickers.js"></script>
+  <script src="./downloader.js"></script>
 </body>
 </html>

@@ -122,6 +122,8 @@ class MainActivity : AppCompatActivity() {
             },
             onSelectNavTab = { tab ->
                 val targetId = when (tab) {
+                    "normal" -> R.id.nav_normal_stickers
+                    "downloader" -> R.id.nav_downloader
                     "library" -> R.id.nav_stickers
                     "settings" -> R.id.nav_settings
                     else -> R.id.nav_create
@@ -321,6 +323,14 @@ class MainActivity : AppCompatActivity() {
                     studioBridge.emitEvent("switchSection", JSONObject().put("section", "create"))
                     true
                 }
+                R.id.nav_normal_stickers -> {
+                    studioBridge.emitEvent("switchSection", JSONObject().put("section", "normal"))
+                    true
+                }
+                R.id.nav_downloader -> {
+                    studioBridge.emitEvent("switchSection", JSONObject().put("section", "downloader"))
+                    true
+                }
                 R.id.nav_stickers -> {
                     studioBridge.emitEvent("switchSection", JSONObject().put("section", "library"))
                     true
@@ -459,6 +469,8 @@ class MainActivity : AppCompatActivity() {
         WaPairKeepAliveService.stop(this)
         waEngine.shutdown()
         studioBridge.cancelDownload()
+        studioBridge.cancelMediaDownload()
+        studioBridge.cancelStickerImport()
         scope.cancel()
         studioWebView.destroy()
         super.onDestroy()
