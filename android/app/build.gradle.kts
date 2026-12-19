@@ -28,8 +28,8 @@ android {
         applicationId = "com.soundsticker.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.8.4"
+        versionCode = 11
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

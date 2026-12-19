@@ -8,6 +8,9 @@ Native Android app to create and send **real tap-to-play 🔊 WhatsApp Audio Sti
 
 | Feature | What It Does |
 | --- | --- |
+| **Regular Stickers Tab** | Local Import (photo/GIF/short video with Fit or Fill 1:1), trending/searchable meme templates (`memegen.link` / `imgflip`), and searchable online sticker packs (`stickerapi.sbs` / `cdn.stickers.gg`) imported cleanly into their own pack (up to 30 static stickers). |
+| **Movable Caption Editor** | Shared editor (`caption-editor.js`) for both meme templates and locally imported static images: up to 8 draggable text layers (`Pointer Events`), 7 built-in font styles, 5 colors, outline toggle, size slider (`24–72px`), Fit / Fill 1:1 framing, and clean `≤ 100 KB` WebP export. |
+| **Download Tab** | Save YouTube videos with quality selector (MP4, up to 250 MB), Instagram Reels instantly, or Audio Only (`.m4a` remuxed from DASH when needed) directly to your phone's Gallery with progress tracking and cancellation. |
 | **Pure-Kotlin WhatsApp Engine (`:wa-core`)** | Links once via an **8-digit phone pairing code** on the same phone (country picker defaulting to `🇮🇳 +91 India`, zero WebView) and stays paired across app restarts in AndroidKeyStore-encrypted SQLite (`soundsticker_wa.db`). |
 | **Real Tap-to-Play 🔊 Audio Stickers** | Uploads encrypted `.webp` (`/mms/sticker/`) and `.ogg` Opus (`/mms/audio/`) directly to WhatsApp Media servers and sends the exact `134 (FutureProofMessage) → 1 (Message) → 26 (StickerMessage + 26: AudioMessage)` Signal-encrypted protobuf. |
 | **Focused Studio UI + Dark/Light Theme** | Clean Home hub with 1-tap **Paste**, focused Trim / Crop / Sound editor, **Save to My Stickers (Send Later)** + bulk **Send all to you**, **Share & Forward in WhatsApp**, and centered sent confirmation. |
@@ -23,12 +26,12 @@ Native Android app to create and send **real tap-to-play 🔊 WhatsApp Audio Sti
 
 ## Install APK on Android (8.0+)
 
-1. Download `SoundSticker-v1.8.0-android.apk` from the [Android GitHub Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v1.8.0).
+1. Download `SoundSticker-v2.0.0.apk` from the [Android GitHub Release](https://github.com/AmIAnshu/SoundSticker/releases/tag/android-v2.0.0).
 2. Tap the APK on your phone to install *(enable **Install unknown apps** if prompted — future updates notify and install automatically inside the app!)*.
 3. Or install/update via USB (preserves your linked WhatsApp session & saved stickers on v1.6.0+):
 
 ```bash
-adb install -r SoundSticker-v1.8.0-android.apk
+adb install -r SoundSticker-v2.0.0.apk
 ```
 
 > **Upgrading from v1.5.0 (debug-signed) to v1.6.0+ (release-signed)?** Uninstall the old v1.5.0 APK once before installing v1.7.0 because v1.6.0+ uses a proper RSA-4096 release signing certificate. All updates from `v1.6.0+` install directly in-place without uninstalling.
@@ -57,8 +60,8 @@ android/
 │   │   ├── StickerContentProvider.kt     # Optional WhatsApp silent sticker tray pack provider
 │   │   ├── media/MediaTrimmer.kt         # Fast lossless MediaExtractor + MediaMuxer MP4 trimmer
 │   │   ├── security/SecurityValidators.kt# Strict URL/SSRF/magic-byte/path validators
-│   │   └── providers/                    # YouTubeProvider, InstagramProvider, MyInstantsProvider, AppUpdater, StickerStorage
-│   └── src/main/assets/studio/           # Mobile UI + 30fps WebP/Opus converter (convert.js, studio.js)
+│   │   └── providers/                    # YouTubeProvider, InstagramProvider, MyInstantsProvider, MemeTemplateProvider, StickerPackBrowserProvider, MediaDownloaderProvider, MediaMux, AppUpdater, StickerStorage
+│   └── src/main/assets/studio/           # Mobile UI + converters (convert.js, studio.js, caption-editor.js, normal-stickers.js, downloader.js, addons.css)
 └── wa-core/                              # Pure-Kotlin WhatsApp Multi-Device Audio Sticker library
     └── src/main/java/space/pitchstone/tether/
         ├── auth/PairCodeCrypto.kt        # 8-digit phone-number link code crypto (PBKDF2/AES-CTR/GCM/X25519)

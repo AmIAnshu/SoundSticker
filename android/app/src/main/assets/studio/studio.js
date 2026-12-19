@@ -2811,14 +2811,20 @@
     }
   });
 
+  // Expose minimal bridge helper for additive tab modules (normal-stickers.js, downloader.js).
+  window.SSBridge = { call: nativeCall, on: onNativeEvent, fmtB, fmtT, iconEl };
+
   // ============================================================ Native Navigation & Android Share Events
   onNativeEvent("switchSection", (d) => {
     stopPlayback();
     const sec = d.section || "create";
     $("sectionCreate").classList.toggle("hidden", sec !== "create");
+    $("sectionNormal")?.classList.toggle("hidden", sec !== "normal");
+    $("sectionDownloader")?.classList.toggle("hidden", sec !== "downloader");
     $("sectionLibrary").classList.toggle("hidden", sec !== "library");
     $("sectionSettings").classList.toggle("hidden", sec !== "settings");
     if (sec === "library") loadLibrary();
+    if (sec === "normal") window.SSAddons?.onNormalShown?.();
   });
 
   onNativeEvent("exitEditor", () => {
