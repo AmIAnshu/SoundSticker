@@ -475,7 +475,7 @@ body.festive .btn--primary {
   cursor: pointer;
   z-index: 3;
 }
-html[data-theme="light"] .search-snow-pile { color: #ffffff; filter: drop-shadow(0 -1px 0 rgba(24, 36, 30, 0.08)); }
+html[data-theme="light"] .search-snow-pile { color: #e8f1f5; filter: drop-shadow(0 -1px 1px rgba(24, 36, 30, 0.14)); }
 .search-snow-pile svg { width: 100%; height: 100%; display: block; }
 .smart-bar {
   display: flex;
@@ -1177,6 +1177,7 @@ html[data-theme="light"] .snowball { stroke: rgba(24, 36, 30, 0.14); stroke-widt
   border-color: var(--accent);
   color: var(--accent-ink);
 }
+.tool-tab:focus:not(:focus-visible), .seg button:focus:not(:focus-visible), .chip:focus:not(:focus-visible) { outline: none; box-shadow: none; }
 .tool-tab:focus-visible, .seg button:focus-visible, .chip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
 .tool-panel {
@@ -1694,7 +1695,7 @@ html[data-theme="light"] .toast .ic { color: #6fe3a3; }
 .pack-chips .chip {
   flex: none;
   min-height: 40px;
-  max-width: 200px;
+  max-width: 168px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

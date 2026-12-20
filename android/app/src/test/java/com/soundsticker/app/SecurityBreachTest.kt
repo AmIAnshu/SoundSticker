@@ -198,4 +198,41 @@ class SecurityBreachTest {
         val oversized = "a".repeat(3000)
         assertEquals(2048, SecurityValidators.sanitizeClipboardText(oversized).length)
     }
+
+    @Test
+    fun breach_addonAllowlistsBlockSsrfAndAllowExpectedHttpsHosts() {
+        assertTrue(SecurityValidators.isAllowedMemeImageUrl("https://api.memegen.link/images/cat-inside.jpg"))
+        assertTrue(SecurityValidators.isAllowedMemeImageUrl("https://i.imgflip.com/30b1gx.jpg"))
+        assertTrue(SecurityValidators.isAllowedStickerApiUrl("https://stickerapi.sbs/api/packs?tag=trending&page=1"))
+        assertTrue(SecurityValidators.isAllowedStickerCdnUrl("https://cdn.stickers.gg/stickers/1057-pepe-popcorn.png"))
+        assertTrue(SecurityValidators.isAllowedWebViewSubresource("https://api.memegen.link/images/cat-inside.jpg"))
+        assertTrue(SecurityValidators.isAllowedWebViewSubresource("https://i.imgflip.com/30b1gx.jpg"))
+        assertTrue(SecurityValidators.isAllowedWebViewSubresource("https://cdn.stickers.gg/stickers/1057-pepe-popcorn.png"))
+
+        val badUrls = listOf(
+            "http://api.memegen.link/images/cat.jpg",
+            "https://127.0.0.1/images/cat.jpg",
+            "https://evil.com/cat.jpg",
+            "https://user:pass@i.imgflip.com/30b1gx.jpg",
+            "https://api.memegen.link:8443/images/cat.jpg",
+            "http://stickerapi.sbs/api/packs",
+            "https://stickerapi.sbs@evil.com/api/packs",
+            "https://stickerapi.sbs:9000/api/packs",
+            "https://cdn.stickers.gg.evil.com/a.png",
+            "http://cdn.stickers.gg/stickers/a.png",
+            "https://user@cdn.stickers.gg/stickers/a.png",
+        )
+        for (u in badUrls) {
+            assertFalse("Meme allowlist must reject: $u", SecurityValidators.isAllowedMemeImageUrl(u))
+            assertFalse("Sticker API allowlist must reject: $u", SecurityValidators.isAllowedStickerApiUrl(u))
+            assertFalse("Sticker CDN allowlist must reject: $u", SecurityValidators.isAllowedStickerCdnUrl(u))
+        }
+
+        val html = File("src/main/assets/studio/index.html").readText()
+        assertTrue("CSP must keep script-src 'self'", html.contains("script-src 'self'"))
+        assertTrue("CSP img-src must allow meme/sticker CDNs", html.contains("https://api.memegen.link") && html.contains("https://i.imgflip.com") && html.contains("https://cdn.stickers.gg"))
+        assertTrue("index.html must load addon scripts", html.contains("./normal-stickers.js") && html.contains("./downloader.js") && html.contains("./addons.css"))
+        assertTrue("index.html must include sectionNormal and sectionDownloader", html.contains("""id="sectionNormal"""") && html.contains("""id="sectionDownloader""""))
+        assertEquals(250L * 1024L * 1024L, SecurityValidators.MAX_DOWNLOAD_MEDIA_BYTES)
+    }
 }

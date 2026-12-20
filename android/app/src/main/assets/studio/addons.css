@@ -1,0 +1,842 @@
+/* Unslopped Ink + Coral styles for Create (Silent), Explore, Caption Editor & Download */
+
+/* Top App Bar actions & Settings back header */
+.appbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+}
+
+.settings-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.settings-topbar .btn--icon {
+  margin-left: -8px;
+}
+
+.home-audio-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* Shared scroll shell (4px grid, flex children never shrink/clip) */
+.addon-shell {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4) 36px;
+}
+
+.addon-shell > *,
+.addon-stack > *,
+.addon-stack-md > *,
+.addon-stack-sm > *,
+.home-audio-pane > * {
+  flex-shrink: 0;
+}
+
+.addon-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.addon-stack-md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.addon-stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.addon-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.addon-head-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.addon-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+  line-height: 1.2;
+}
+
+.addon-sub {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+/* Quiet target pack chip (replaces bulky 4-control pack bar) */
+.pack-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  max-width: 180px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  flex: none;
+  transition: transform 0.14s var(--ease-out), background-color 0.14s var(--ease-out), border-color 0.14s var(--ease-out);
+}
+
+.pack-chip-btn:active {
+  transform: scale(var(--press-scale));
+}
+
+.pack-chip-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.pack-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Coral pill segmented switcher (Audio/Silent, Memes/Packs, Video/Audio, Fit/Fill) */
+.addon-pill-seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+}
+
+.addon-pill-seg--compact {
+  background: var(--surface-2);
+}
+
+.addon-pill {
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 0.16s var(--ease-out), color 0.16s var(--ease-out), transform 0.12s var(--ease-out);
+}
+
+.addon-pill:active {
+  transform: scale(0.98);
+}
+
+.addon-pill:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.addon-pill.on {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+/* Quiet surface card */
+.addon-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.addon-pack-label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Silent Sticker Local Import (progressive disclosure) */
+.ns-picked-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.ns-local-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  text-align: center;
+}
+
+.ns-preview-img {
+  width: 144px;
+  height: 144px;
+  object-fit: contain;
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+  outline: 1px solid var(--img-outline);
+  outline-offset: -1px;
+}
+
+.ns-preview-vid {
+  width: 144px;
+  height: 144px;
+  object-fit: contain;
+  border-radius: var(--r-sm);
+  background: #000;
+}
+
+.ns-local-actions {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+/* Explore 3-column Meme & Sticker Grid */
+.ns-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.ns-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: var(--sp-2);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: transform 0.14s var(--ease-out), border-color 0.14s var(--ease-out);
+}
+
+.ns-tile:active {
+  transform: scale(var(--press-scale));
+  border-color: var(--accent-ink);
+}
+
+.ns-tile:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ns-tile-thumb-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: var(--surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ns-tile-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.ns-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(15, 16, 18, 0.78);
+  color: #f4f2ee;
+}
+
+.ns-tile-name {
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  color: var(--fg);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Online Sticker Pack Cards */
+.ns-pack-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.ns-pack-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.ns-pack-card-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.ns-pack-card-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-pack-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ns-pack-strip img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+
+.ns-detail-hdr {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.ns-detail-hdr .btn--icon {
+  margin-left: -8px;
+}
+
+.ns-detail-actions {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.ns-search-clear {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+
+/* Status & warning banners */
+.addon-banner {
+  padding: 10px var(--sp-3);
+  border-radius: var(--r-md);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  color: var(--fg);
+}
+
+.addon-banner--warn {
+  background: var(--gold-soft);
+  border-color: rgba(242, 184, 75, 0.36);
+  color: var(--fg);
+}
+
+.addon-banner--ok {
+  background: var(--ok-bg);
+  border-color: var(--pine-border);
+  color: var(--fg);
+}
+
+.addon-banner--err {
+  background: var(--accent-soft);
+  border-color: rgba(217, 58, 47, 0.42);
+  color: var(--fg);
+}
+
+/* Download Tab: Probed Media Card, Quality Pills & Recent List */
+.dl-probe-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  padding: var(--sp-4);
+}
+
+.dl-probe-top {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: center;
+}
+
+.dl-probe-thumb {
+  width: 88px;
+  height: 52px;
+  border-radius: var(--r-sm);
+  object-fit: cover;
+  background: var(--surface-2);
+  outline: 1px solid var(--img-outline);
+  outline-offset: -1px;
+  flex-shrink: 0;
+}
+
+.dl-probe-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--fg);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dl-probe-meta {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.dl-quality-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.dl-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.dl-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.dl-result-hdr {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.dl-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.dl-history-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--fg);
+}
+
+.dl-history-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.dl-history-badge--audio {
+  color: var(--pine);
+  background: var(--pine-soft);
+  border-color: var(--pine-border);
+}
+
+/* ============================================================
+   FOCUSED FULL-HEIGHT CAPTION EDITOR (Matches Audio Editor 3-Tab Dock)
+   ============================================================ */
+.cap-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cap-topbar {
+  height: 56px;
+  padding: 0 var(--sp-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  background: var(--glass);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.cap-title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--fg);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cap-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: var(--sp-2) var(--sp-4);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.cap-stage::before,
+.cap-stage::after {
+  content: "";
+  flex: 1 0 0px;
+}
+
+.cap-stage-bar {
+  width: min(264px, 70vw, 34vh);
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+}
+
+.cap-add-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.14s var(--ease-out), background-color 0.14s var(--ease-out);
+}
+
+.cap-add-pill:active {
+  transform: scale(var(--press-scale));
+}
+
+.cap-add-pill:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ns-caption-preview-wrap {
+  width: min(264px, 70vw, 34vh);
+  aspect-ratio: 1 / 1;
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  background: repeating-conic-gradient(rgba(128, 128, 128, 0.14) 0% 25%, transparent 0% 50%) 50% / 16px 16px;
+  flex: none;
+}
+
+.ns-caption-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.ns-caption-canvas:active {
+  cursor: grabbing;
+}
+
+.cap-stage-hint {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  text-align: center;
+  flex: none;
+}
+
+/* 3-Tab Tool Switcher (Text / Style / Frame) — inherits .tool-tabs pill bar from studio.css */
+.cap-tool-tabs {
+  margin: var(--sp-2) var(--sp-4);
+  flex: none;
+}
+
+/* Compact Single-Panel Bottom Dock (Zero vertical scroll needed, balanced across all 3 tabs) */
+.cap-dock {
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom, 0px));
+  min-height: 160px;
+  flex: none;
+}
+
+.cap-dock .addon-pill {
+  min-height: 36px;
+}
+
+.cap-dock .text-in:not(textarea) {
+  height: 40px;
+}
+
+.cap-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.ns-cap-layers-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.ns-cap-layer-pills {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.ns-cap-layer-pills::-webkit-scrollbar,
+.ns-cap-font-row::-webkit-scrollbar {
+  display: none;
+}
+
+.ns-cap-pill {
+  flex: none;
+  min-height: 36px;
+  max-width: 148px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--muted);
+  border-radius: var(--r-pill);
+  padding: 0 var(--sp-3);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ns-cap-pill.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.ns-cap-textarea {
+  resize: none;
+  min-height: 60px;
+  line-height: 1.35;
+}
+
+.ns-cap-font-row {
+  display: flex;
+  gap: var(--sp-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.ns-cap-font-chip {
+  flex: none;
+  min-height: 36px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--fg);
+  border-radius: var(--r-pill);
+  padding: 0 14px;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s var(--ease-out), border-color 0.14s var(--ease-out);
+}
+
+.ns-cap-font-chip.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.ns-caption-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.ns-color-chips {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.ns-color-chip {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s var(--ease-out), border-color 0.12s var(--ease-out);
+}
+
+.ns-color-chip.on {
+  border-color: var(--accent);
+  transform: scale(1.1);
+}
+
+.ns-color-chip--white { background: #ffffff; }
+.ns-color-chip--yellow { background: #ffd400; }
+.ns-color-chip--black { background: #111111; }
+.ns-color-chip--red { background: #ff3b30; }
+.ns-color-chip--cyan { background: #32d2ff; }
+
+.cap-outline-pill {
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cap-outline-pill.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.ns-caption-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.ns-caption-slider {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.cap-pack-row {
+  min-height: 48px;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+.cap-pack-row .list-ico {
+  width: 34px;
+  height: 34px;
+}
+
+/* Safety net so .btn.grow expands cleanly like .btn--grow */
+.btn.grow {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+/* Library 2-column action bar (Save to WA + Send all) */
+.lib-action-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* Inline 1-tap Save to WhatsApp confirmation bar (Silent Sticker & Explore) */
+.wa-quick-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--ok-bg);
+  border: 1px solid var(--pine-border);
+  border-radius: var(--r-md);
+}
+

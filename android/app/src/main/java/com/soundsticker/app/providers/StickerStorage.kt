@@ -48,7 +48,9 @@ class StickerStorage(private val rootDir: File) {
 
     companion object {
         const val PACK_ID = "soundsticker_animated_pack_1"
+        const val PACK_ID_STATIC = "soundsticker_static_pack_1"
         const val DEFAULT_PACK_NAME = "SoundSticker Pack"
+        const val DEFAULT_STATIC_PACK_NAME = "SoundSticker Photos"
         const val DEFAULT_PUBLISHER = "SoundSticker"
         const val MAX_SAVED_STICKERS = 100
         const val MAX_PACKS = 20
@@ -56,6 +58,8 @@ class StickerStorage(private val rootDir: File) {
         const val MAX_TRAY_STICKERS = 30
         const val MAX_TRAY_WEBP_BYTES = 500_000L
         const val MAX_TRAY_STILL_WEBP_BYTES = 100_000L
+        const val MAX_TRAY_SOUND_BYTES = 262_144L // Official WhatsApp Sticker Sounds 256 KB cap
+        const val MAX_TRAY_SOUND_SECONDS = 10.5
         const val MAX_PACK_NAME_LENGTH = 40
         private val PACK_ID_REGEX = Regex("^pk_[a-f0-9]{12}$")
         private val STICKER_ID_REGEX = Regex("^stk_[a-f0-9]{12}$")
@@ -288,6 +292,45 @@ class StickerStorage(private val rootDir: File) {
 
     fun trayStickers(packId: String? = null): List<SavedSticker> = traySet(packId).stickers
 
+    /** Static 512x512 WebP stickers (<= 100 KB) eligible for the default static WhatsApp tray pack. */
+    @Synchronized
+    fun trayStaticStickers(): List<SavedSticker> = list().filter { item ->
+        item.info.optInt("lado", 512) == 512
+    }.mapNotNull { item ->
+        val f = findWebpByFileName(item.webpFile) ?: return@mapNotNull null
+        if (!isAnimatedWebp(f) && f.length() in 1..MAX_TRAY_STILL_WEBP_BYTES) item else null
+    }.take(MAX_TRAY_STICKERS)
+
+    /**
+     * Returns the WhatsApp-compliant `.opus` filename for [item]'s sound, or `""` if silent or
+     * ineligible (WhatsApp rejects the entire pack if any sound exceeds 256 KB, > 10s, or isn't valid Ogg/Opus).
+     */
+    @Synchronized
+    fun traySoundFileName(item: SavedSticker): String {
+        if (item.oggFile.isBlank()) return ""
+        val dur = item.info.optDouble("duracionAudio", 0.0)
+        if (dur > MAX_TRAY_SOUND_SECONDS) return ""
+        val f = findSoundByFileName(item.oggFile) ?: return ""
+        if (f.length() !in 1..MAX_TRAY_SOUND_BYTES) return ""
+        if (!isValidOggHeader(f)) return ""
+        val base = File(item.oggFile).name
+            .removeSuffix(".ogg")
+            .removeSuffix(".OGG")
+            .removeSuffix(".opus")
+            .removeSuffix(".OPUS")
+        if (base.isBlank() || base.contains("..") || base.length > 120) return ""
+        return "$base.opus"
+    }
+
+    private fun isValidOggHeader(f: File): Boolean = try {
+        val head = ByteArray(4)
+        f.inputStream().use { it.read(head) } == 4 &&
+            head[0] == 'O'.code.toByte() && head[1] == 'g'.code.toByte() &&
+            head[2] == 'g'.code.toByte() && head[3] == 'S'.code.toByte()
+    } catch (_: Exception) {
+        false
+    }
+
     /** True when the WebP has a VP8X header with the animation flag set. */
     private fun isAnimatedWebp(f: File): Boolean = try {
         val head = ByteArray(21)
@@ -297,9 +340,15 @@ class StickerStorage(private val rootDir: File) {
         false
     }
 
-    /** Changes whenever the pack's name or sticker set changes, so WhatsApp refreshes its cache. */
+    /** Changes whenever the pack's name, sticker set, or attached sounds change, so WhatsApp refreshes its cache. */
     fun trayVersion(pack: StickerPack, stickers: List<SavedSticker>): String =
-        (pack.name + "|" + stickers.joinToString(",") { it.id }).hashCode().toUInt().toString()
+        (pack.name + "|" + stickers.joinToString(",") { "${it.id}:${traySoundFileName(it)}" })
+            .hashCode().toUInt().toString()
+
+    /** Cache-busting version for default animated/static packs including attached sounds. */
+    fun trayVersionForDefault(packName: String, baseVersion: Int, stickers: List<SavedSticker>): String =
+        ("$packName|$baseVersion|" + stickers.joinToString(",") { "${it.id}:${traySoundFileName(it)}" })
+            .hashCode().toUInt().toString()
 
     @Synchronized
     fun findWebpByFileName(fileName: String): File? {
@@ -308,6 +357,30 @@ class StickerStorage(private val rootDir: File) {
         val f = File(stickersDir, safeName)
         if (!SecurityValidators.isContainedInDirectory(stickersDir, f)) return null
         return if (f.exists() && f.length() > 0) f else null
+    }
+
+    /**
+     * Resolves a sticker's Ogg/Opus sound file safely inside [stickersDir].
+     * Transparently maps WhatsApp-requested `stk_xxx.opus` aliases to on-disk `stk_xxx.ogg` files.
+     */
+    @Synchronized
+    fun findSoundByFileName(fileName: String): File? {
+        if (fileName.length > 128 || fileName.contains('/') || fileName.contains('\\') || fileName.contains("..")) return null
+        val safeName = File(fileName).name
+        val isOpus = safeName.endsWith(".opus", true)
+        val isOgg = safeName.endsWith(".ogg", true)
+        if (!isOpus && !isOgg) return null
+        val direct = File(stickersDir, safeName)
+        if (SecurityValidators.isContainedInDirectory(stickersDir, direct) && direct.exists() && direct.length() > 0) {
+            return direct
+        }
+        if (isOpus) {
+            val oggAlias = File(stickersDir, safeName.dropLast(5) + ".ogg")
+            if (SecurityValidators.isContainedInDirectory(stickersDir, oggAlias) && oggAlias.exists() && oggAlias.length() > 0) {
+                return oggAlias
+            }
+        }
+        return null
     }
 
     @Synchronized

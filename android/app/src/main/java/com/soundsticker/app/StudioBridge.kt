@@ -18,8 +18,11 @@ import android.webkit.WebView
 import com.soundsticker.app.BuildConfig
 import com.soundsticker.app.providers.AppUpdater
 import com.soundsticker.app.providers.InstagramProvider
+import com.soundsticker.app.providers.MediaDownloaderProvider
 import com.soundsticker.app.providers.MediaTrimmer
+import com.soundsticker.app.providers.MemeTemplateProvider
 import com.soundsticker.app.providers.MyInstantsProvider
+import com.soundsticker.app.providers.StickerPackBrowserProvider
 import com.soundsticker.app.providers.StickerStorage
 import com.soundsticker.app.providers.YouTubeProvider
 import com.soundsticker.app.security.SecurityValidators
@@ -33,6 +36,7 @@ import space.pitchstone.tether.session.NativeWaEngine
 import java.io.File
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -64,10 +68,20 @@ class StudioBridge(
     private val yt = YouTubeProvider()
     private val ig = InstagramProvider()
     private val myInstants = MyInstantsProvider()
+    private val memeProvider = MemeTemplateProvider()
+    private val stickerBrowser = StickerPackBrowserProvider()
+    private val mediaDownloader = MediaDownloaderProvider()
     private val mediaCacheDir = File(context.cacheDir, "media").apply { mkdirs() }
     private val shareCacheDir = File(context.cacheDir, "shares").apply { mkdirs() }
     private val updatesCacheDir = File(context.cacheDir, "updates").apply { mkdirs() }
     private val activeDownloadCall = AtomicReference<Call?>(null)
+    private val activeMediaDownloadCall = AtomicReference<Call?>(null)
+    private val activeMediaDownloadToken = AtomicReference<AtomicBoolean?>(null)
+    private val activeStickerImportCall = AtomicReference<Call?>(null)
+    private val activeStickerImportToken = AtomicReference<AtomicBoolean?>(null)
+    private val downloadedFiles = object : LinkedHashMap<String, Pair<File, String>>(12, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<File, String>>?): Boolean = size > 12
+    }
     private val lastPairRequestMs = AtomicLong(0L)
 
     fun mediaCacheDirectory(): File = mediaCacheDir
@@ -356,19 +370,103 @@ class StudioBridge(
                     stickerStorage.updatePackMeta(customPackName, customPublisher, bumpVersion = false)
                 }
                 val (packName, _, _) = stickerStorage.getPackMeta()
-                // The library pack is padded with 2 starter stickers, so 1 sticker of your own is enough.
-                val validCount = stickerStorage.trayStickers().size
-                if (validCount == 0) {
-                    val msg = if (stickerStorage.list().isEmpty()) "Create at least 1 sticker first!"
-                    else "The WhatsApp tray needs at least 1 video or GIF sticker. Photo stickers can go in their own pack."
-                    respond(reqId, JSONObject().put("ok", false).put("error", msg))
-                    return@launch
-                }
-                mainHandler.post {
-                    onAddPackToWhatsApp(reqId, StickerStorage.PACK_ID, packName)
+                val min = StickerStorage.MIN_TRAY_STICKERS
+                val animCount = stickerStorage.trayStickers().size
+                val staticCount = stickerStorage.trayStaticStickers().size
+                when {
+                    animCount >= min -> mainHandler.post {
+                        onAddPackToWhatsApp(reqId, StickerStorage.PACK_ID, packName)
+                    }
+                    staticCount >= min -> {
+                        val staticName = if (packName == StickerStorage.DEFAULT_PACK_NAME) {
+                            StickerStorage.DEFAULT_STATIC_PACK_NAME
+                        } else {
+                            "$packName (Photos)".take(128)
+                        }
+                        mainHandler.post {
+                            onAddPackToWhatsApp(reqId, StickerStorage.PACK_ID_STATIC, staticName)
+                        }
+                    }
+                    else -> {
+                        val have = maxOf(animCount, staticCount)
+                        val need = min - have
+                        val msg = if (have == 0) {
+                            "Create at least $min stickers first (WhatsApp requires $min per pack)."
+                        } else {
+                            "WhatsApp requires at least $min stickers of the same kind per pack (you have $have/$min). Make $need more, or use Send to self right now."
+                        }
+                        respond(reqId, JSONObject().put("ok", false).put("error", msg))
+                    }
                 }
             } catch (e: Exception) {
                 respond(reqId, JSONObject().put("ok", false).put("error", e.message ?: "Failed to prepare sticker pack"))
+            }
+        }
+    }
+
+    /**
+     * Smart 1-tap "Save to WhatsApp" for both Audio/Animated stickers and Regular Static stickers.
+     * Never pads packs with fake app-logo stickers; enforces WhatsApp's real 3-sticker minimum cleanly.
+     */
+    @JavascriptInterface
+    fun saveToWhatsAppTray(reqId: String, packId: String, preferStatic: Boolean) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val min = StickerStorage.MIN_TRAY_STICKERS
+                if (StickerStorage.isValidPackId(packId)) {
+                    val pack = stickerStorage.listPacks().firstOrNull { it.id == packId }
+                    if (pack != null) {
+                        val n = stickerStorage.trayStickers(pack.id).size
+                        if (n >= min) {
+                            mainHandler.post { onAddPackToWhatsApp(reqId, pack.id, pack.name) }
+                            return@launch
+                        }
+                        val need = min - n
+                        respond(
+                            reqId,
+                            JSONObject().put("ok", false).put(
+                                "error",
+                                "WhatsApp requires $min stickers of one kind per pack. \"${pack.name}\" has $n/$min — add $need more."
+                            )
+                        )
+                        return@launch
+                    }
+                }
+                val (packName, _, _) = stickerStorage.getPackMeta()
+                val animCount = stickerStorage.trayStickers().size
+                val staticCount = stickerStorage.trayStaticStickers().size
+                val staticName = if (packName == StickerStorage.DEFAULT_PACK_NAME) {
+                    StickerStorage.DEFAULT_STATIC_PACK_NAME
+                } else {
+                    "$packName (Photos)".take(128)
+                }
+                when {
+                    preferStatic && staticCount >= min -> mainHandler.post {
+                        onAddPackToWhatsApp(reqId, StickerStorage.PACK_ID_STATIC, staticName)
+                    }
+                    !preferStatic && animCount >= min -> mainHandler.post {
+                        onAddPackToWhatsApp(reqId, StickerStorage.PACK_ID, packName)
+                    }
+                    animCount >= min -> mainHandler.post {
+                        onAddPackToWhatsApp(reqId, StickerStorage.PACK_ID, packName)
+                    }
+                    staticCount >= min -> mainHandler.post {
+                        onAddPackToWhatsApp(reqId, StickerStorage.PACK_ID_STATIC, staticName)
+                    }
+                    else -> {
+                        val have = if (preferStatic) staticCount else animCount
+                        val need = min - have
+                        val kind = if (preferStatic) "photo/meme" else "animated/audio"
+                        val msg = if (have == 0) {
+                            "WhatsApp requires $min $kind stickers per pack. Create $min to add them to WhatsApp."
+                        } else {
+                            "WhatsApp requires $min $kind stickers per pack ($have/$min ready). Make $need more — or use Send to self right away."
+                        }
+                        respond(reqId, JSONObject().put("ok", false).put("error", msg))
+                    }
+                }
+            } catch (e: Exception) {
+                respond(reqId, JSONObject().put("ok", false).put("error", e.message ?: "Failed to open WhatsApp sticker importer"))
             }
         }
     }
@@ -789,6 +887,310 @@ class StudioBridge(
                 put("messageId", msgId)
                 put("sentTo", if (target.isBlank() || target.equals("self", true)) "You (Self Chat)" else target)
             }
+        }
+    }
+
+    // --- Regular Stickers (Meme Templates, Online Sticker Packs, Local Static Import) ---
+
+    @JavascriptInterface
+    fun searchMemeTemplates(reqId: String, query: String) {
+        runAsync(reqId) {
+            val templates = memeProvider.fetchTemplates(query)
+            JSONObject().apply {
+                put("ok", true)
+                put("items", JSONArray().apply { templates.forEach { put(it.toJson()) } })
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun searchOnlineStickers(reqId: String, query: String) {
+        runAsync(reqId) {
+            val items = stickerBrowser.searchStickers(query)
+            JSONObject().apply {
+                put("ok", true)
+                put("items", JSONArray().apply { items.forEach { put(it.toJson()) } })
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun listOnlineStickerPacks(reqId: String, tag: String, page: Int) {
+        runAsync(reqId) {
+            stickerBrowser.listPacks(tag, page).toJson()
+        }
+    }
+
+    @JavascriptInterface
+    fun getOnlineStickerPack(reqId: String, slug: String) {
+        runAsync(reqId) {
+            stickerBrowser.getPackDetails(slug).toJson()
+        }
+    }
+
+    @JavascriptInterface
+    fun downloadImageToCache(reqId: String, url: String, title: String, sourceKind: String) {
+        runAsync(reqId) {
+            val isMeme = sourceKind.equals("meme", ignoreCase = true)
+            val ext = url.substringBefore('#').substringBefore('?').substringAfterLast('.', "").lowercase()
+                .takeIf { it in setOf("png", "jpg", "jpeg", "webp", "gif") } ?: "png"
+            val uniqueName = "ext_${UUID.randomUUID().toString().take(8)}.$ext"
+            val outFile = File(mediaCacheDir, uniqueName)
+            if (!SecurityValidators.isContainedInDirectory(mediaCacheDir, outFile)) {
+                throw SecurityException("Invalid cache path")
+            }
+            if (isMeme) {
+                memeProvider.downloadImageToCache(url, outFile)
+            } else {
+                stickerBrowser.downloadStickerToCache(url, outFile)
+            }
+            val mime = when (ext) {
+                "jpg", "jpeg" -> "image/jpeg"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                else -> "image/png"
+            }
+            JSONObject().apply {
+                put("ok", true)
+                put("localUrl", "$ASSET_ORIGIN/cache/$uniqueName")
+                put("cacheFileName", uniqueName)
+                put("filename", sanitizeFileBase(title, "sticker") + ".$ext")
+                put("title", title)
+                put("mimeType", mime)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun saveStaticStickerFromCache(reqId: String, cacheFileName: String, title: String, packId: String, fitMode: String) {
+        runAsync(reqId) {
+            val safeSourceName = File(cacheFileName).name
+            val srcFile = File(mediaCacheDir, safeSourceName)
+            if (!SecurityValidators.isContainedInDirectory(mediaCacheDir, srcFile) || !srcFile.exists()) {
+                throw IllegalArgumentException("Image file is no longer cached. Pick or tap it again.")
+            }
+            val safeFit = StickerPackBrowserProvider.normalizeFitMode(fitMode)
+            val webpBytes = StickerPackBrowserProvider.convertStaticImageToStickerWebp(srcFile, safeFit)
+            val validPackId = packId.takeIf { StickerStorage.isValidPackId(it) }
+            val info = JSONObject()
+                .put("tipo", "image")
+                .put("ajuste", safeFit)
+                .put("lado", 512)
+                .put("isAnimated", false)
+                .put("webpBytes", webpBytes.size)
+                .put("oggBytes", 0)
+                .put("source", "regular")
+            val (saved, evicted) = synchronized(stickerStorage) {
+                stickerStorage.save(
+                    name = title.ifBlank { "Sticker" },
+                    webpBytes = webpBytes,
+                    oggBytes = ByteArray(0),
+                    info = info,
+                    packId = validPackId,
+                ) to stickerStorage.lastEvictedCount
+            }
+            JSONObject().apply {
+                put("ok", true)
+                put("sticker", enrichStickerJson(saved.toJson()))
+                put("evicted", evicted)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun cancelStickerImport() {
+        activeStickerImportToken.getAndSet(null)?.set(true)
+        activeStickerImportCall.getAndSet(null)?.cancel()
+    }
+
+    @JavascriptInterface
+    fun importOnlineStickerPack(reqId: String, slug: String, targetPackId: String, targetPackName: String) {
+        cancelStickerImport()
+        val cancelled = AtomicBoolean(false)
+        activeStickerImportToken.set(cancelled)
+        runAsync(reqId) {
+            try {
+                val detail = stickerBrowser.getPackDetails(slug)
+                val staticItems = detail.stickers.filter { !it.isAnimated }.take(StickerPackBrowserProvider.MAX_PACK_IMPORT_STICKERS)
+                val skippedAnimated = maxOf(detail.totalAnimatedCount, detail.stickers.count { it.isAnimated })
+                if (staticItems.isEmpty()) {
+                    throw IllegalStateException("This pack only contains animated GIFs. Tap individual GIFs from Search to convert them.")
+                }
+
+                val remainingSlots = synchronized(stickerStorage) {
+                    maxOf(0, StickerStorage.MAX_SAVED_STICKERS - stickerStorage.list().size)
+                }
+                if (remainingSlots <= 0) {
+                    throw IllegalStateException("My Stickers is full (${StickerStorage.MAX_SAVED_STICKERS}). Delete some stickers before importing a pack.")
+                }
+
+                val pack = synchronized(stickerStorage) {
+                    if (StickerStorage.isValidPackId(targetPackId)) {
+                        stickerStorage.listPacks().firstOrNull { it.id == targetPackId }
+                            ?: stickerStorage.createPack(targetPackName.ifBlank { detail.name })
+                    } else {
+                        stickerStorage.createPack(targetPackName.ifBlank { detail.name })
+                    }
+                }
+
+                val toImport = staticItems.take(remainingSlots)
+                var imported = 0
+                var failed = 0
+                var lastError = ""
+                for ((idx, item) in toImport.withIndex()) {
+                    if (cancelled.get()) break
+                    emitEvent(
+                        "packImportProgress",
+                        JSONObject()
+                            .put("slug", slug)
+                            .put("packId", pack.id)
+                            .put("packName", pack.name)
+                            .put("current", idx + 1)
+                            .put("total", toImport.size)
+                            .put("imported", imported)
+                            .put("failed", failed)
+                            .put("skippedAnimated", skippedAnimated)
+                            .put("phase", "Downloading ${idx + 1}/${toImport.size}…")
+                    )
+                    val tmpFile = File(mediaCacheDir, "pkimp_${UUID.randomUUID().toString().take(8)}.${item.type.ifBlank { "png" }}")
+                    try {
+                        stickerBrowser.downloadStickerToCache(item.imageUrl, tmpFile) { call ->
+                            if (cancelled.get()) call.cancel()
+                            else activeStickerImportCall.set(call)
+                        }
+                        if (cancelled.get()) break
+                        val webpBytes = StickerPackBrowserProvider.convertStaticImageToStickerWebp(tmpFile, "ajustar")
+                        val info = JSONObject()
+                            .put("tipo", "image")
+                            .put("ajuste", "ajustar")
+                            .put("lado", 512)
+                            .put("isAnimated", false)
+                            .put("webpBytes", webpBytes.size)
+                            .put("oggBytes", 0)
+                            .put("source", "sticker_pack")
+                            .put("packSlug", slug)
+                        synchronized(stickerStorage) {
+                            stickerStorage.save(
+                                name = item.name,
+                                webpBytes = webpBytes,
+                                oggBytes = ByteArray(0),
+                                info = info,
+                                packId = pack.id,
+                            )
+                        }
+                        imported++
+                    } catch (e: Exception) {
+                        if (cancelled.get()) break
+                        failed++
+                        lastError = e.message ?: "Failed"
+                    } finally {
+                        activeStickerImportCall.set(null)
+                        tmpFile.delete()
+                    }
+                }
+
+                JSONObject().apply {
+                    put("ok", imported > 0 || cancelled.get())
+                    put("cancelled", cancelled.get())
+                    put("pack", pack.toJson())
+                    put("imported", imported)
+                    put("failed", failed)
+                    put("skippedAnimated", skippedAnimated)
+                    put("totalAttempted", toImport.size)
+                    put("truncatedByCap", staticItems.size > toImport.size)
+                    if (imported == 0 && !cancelled.get()) {
+                        put("error", lastError.ifBlank { "Could not import stickers from this pack" })
+                    }
+                }
+            } finally {
+                activeStickerImportToken.compareAndSet(cancelled, null)
+                activeStickerImportCall.set(null)
+            }
+        }
+    }
+
+    // --- Media Downloader (YouTube & Instagram Reels -> Gallery) ---
+
+    @JavascriptInterface
+    fun probeDownloadUrl(reqId: String, urlInput: String) {
+        runAsync(reqId) {
+            mediaDownloader.probeMedia(urlInput).toPublicJson()
+        }
+    }
+
+    @JavascriptInterface
+    fun cancelMediaDownload() {
+        activeMediaDownloadToken.getAndSet(null)?.set(true)
+        activeMediaDownloadCall.getAndSet(null)?.cancel()
+    }
+
+    @JavascriptInterface
+    fun startMediaDownload(reqId: String, probeId: String, optionId: String) {
+        cancelMediaDownload()
+        val cancelled = AtomicBoolean(false)
+        activeMediaDownloadToken.set(cancelled)
+        runAsync(reqId) {
+            val pair = mediaDownloader.getCachedOption(probeId, optionId)
+                ?: throw IllegalArgumentException("Link info expired. Paste the link again.")
+            val (probe, option) = pair
+            try {
+                val saved = mediaDownloader.downloadToGallery(
+                    context = context,
+                    platform = probe.platform,
+                    option = option,
+                    title = probe.title,
+                    workDir = shareCacheDir,
+                    onCallCreated = { call ->
+                        if (cancelled.get()) call.cancel()
+                        else activeMediaDownloadCall.set(call)
+                    },
+                    onProgress = { loaded, total, phase ->
+                        emitEvent(
+                            "mediaDownloadProgress",
+                            JSONObject()
+                                .put("probeId", probeId)
+                                .put("optionId", optionId)
+                                .put("loaded", loaded)
+                                .put("total", total)
+                                .put("phase", phase)
+                        )
+                    },
+                    isCancelled = { cancelled.get() },
+                )
+                val downloadId = "dl_" + UUID.randomUUID().toString().replace("-", "").take(10)
+                synchronized(downloadedFiles) {
+                    downloadedFiles[downloadId] = saved.file to saved.mimeType
+                }
+                JSONObject().apply {
+                    put("ok", true)
+                    put("downloadId", downloadId)
+                    put("displayName", saved.displayName)
+                    put("folder", saved.folder)
+                    put("mimeType", saved.mimeType)
+                    put("sizeBytes", saved.sizeBytes)
+                    put("kind", saved.kind)
+                    put("title", probe.title)
+                    put("platform", probe.platform)
+                }
+            } finally {
+                activeMediaDownloadToken.compareAndSet(cancelled, null)
+                activeMediaDownloadCall.set(null)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun shareDownloadedFile(reqId: String, downloadId: String) {
+        runAsync(reqId) {
+            val entry = synchronized(downloadedFiles) { downloadedFiles[downloadId] }
+                ?: throw IllegalArgumentException("File is no longer available to share. It is still saved in your Gallery.")
+            val (file, mime) = entry
+            if (!SecurityValidators.isContainedInDirectory(shareCacheDir, file) || !file.exists()) {
+                throw IllegalArgumentException("Cached share copy expired. Open it from your Gallery.")
+            }
+            val title = if (mime.startsWith("audio/")) "Share Audio (.m4a)" else "Share Video"
+            mainHandler.post { onShareFileRequest(file, mime, title) }
+            JSONObject().put("ok", true)
         }
     }
 

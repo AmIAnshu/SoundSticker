@@ -2,10 +2,11 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://i.ytimg.com https://yt3.ggpht.com https://lh3.googleusercontent.com; media-src 'self' blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://i.ytimg.com https://yt3.ggpht.com https://lh3.googleusercontent.com https://api.memegen.link https://i.imgflip.com https://cdn.stickers.gg; media-src 'self' blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>SoundSticker</title>
   <link rel="stylesheet" href="./studio.css" />
+  <link rel="stylesheet" href="./addons.css" />
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -51,6 +52,8 @@
     <symbol id="i-center" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></symbol>
     <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
     <symbol id="i-unlink" viewBox="0 0 24 24"><path d="M18.84 12.25 20 11a4.5 4.5 0 0 0-6.36-6.36l-1.25 1.16M5.16 11.75 4 13a4.5 4.5 0 0 0 6.36 6.36l1.25-1.16M8 2v3M2 8h3M16 22v-3M22 16h-3"/></symbol>
+    <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></symbol>
+    <symbol id="i-style" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4a5 5 0 0 0 5-5c0-2.2-2.2-4-9-4z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15.5" cy="8.5" r="1"/></symbol>
   </svg>
   <!-- Subtle GPU-only Winter Snowfall Layer (Home/Library only, pauses inside Editor) -->
   <div id="snowLayer" class="snow-layer" aria-hidden="true">
@@ -73,9 +76,14 @@
       </span>
       <span class="brand-name">SoundSticker</span>
     </div>
-    <button id="waStatusPill" class="btn btn--icon wa-status" type="button" aria-label="Link WhatsApp" title="WhatsApp">
-      <svg class="ic" aria-hidden="true"><use href="#i-wa"/></svg><span class="wa-dot" aria-hidden="true"></span>
-    </button>
+    <div class="appbar-actions">
+      <button id="waStatusPill" class="btn btn--icon wa-status" type="button" aria-label="Link WhatsApp" title="WhatsApp">
+        <svg class="ic" aria-hidden="true"><use href="#i-wa"/></svg><span class="wa-dot" aria-hidden="true"></span>
+      </button>
+      <button id="openSettingsBtn" class="btn btn--icon btn--plain" type="button" aria-label="Settings" title="Settings">
+        <svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>
+      </button>
+    </div>
     <svg class="appbar-garland" viewBox="0 0 360 12" preserveAspectRatio="none" aria-hidden="true">
       <path d="M0 1 Q45 9 90 1 Q135 9 180 1 Q225 9 270 1 Q315 9 360 1" stroke="rgba(54,92,74,0.75)" stroke-width="1.2" fill="none"/>
       <circle class="bulb b-red" cx="30" cy="5" r="2.6"/>
@@ -136,6 +144,12 @@
 
       <!-- Home Default Cards (Hidden when Search Results are visible) -->
       <div id="homeQuickArea" class="home-quick">
+        <div class="addon-pill-seg" role="tablist" aria-label="Sticker type">
+          <button type="button" class="addon-pill on" data-create-mode="audio" role="tab" aria-selected="true">Audio Sticker</button>
+          <button type="button" class="addon-pill" data-create-mode="silent" role="tab" aria-selected="false">Silent Sticker</button>
+        </div>
+
+        <div id="homeAudioPane" class="home-audio-pane">
         <div class="home-head">
           <h1 class="home-title">Make a sticker</h1>
           <p class="home-sub">From a link, your gallery, or a search</p>
@@ -369,6 +383,57 @@
             <path d="M0 10 Q30 4 62 9 Q98 15 132 8 Q170 2 206 9 Q244 15 282 7 Q322 1 360 9" class="drift-edge"/>
           </svg>
         </section>
+        </div>
+
+        <!-- Silent Sticker Local Import (Unified inside Create tab with progressive disclosure) -->
+        <div id="nsPanelLocal" class="addon-stack hidden">
+          <div class="addon-head">
+            <div>
+              <h1 class="home-title">Silent sticker</h1>
+              <p class="home-sub">Pick a photo, GIF or short clip</p>
+            </div>
+            <button id="nsLocalPackChip" class="pack-chip-btn" type="button" aria-label="Choose target pack">
+              <span class="pack-chip-text">Pack: All</span>
+              <svg class="ic ic-xs" aria-hidden="true"><use href="#i-down"/></svg>
+            </button>
+          </div>
+
+          <div id="nsLocalStatus" class="addon-banner hidden" role="status" aria-live="polite"></div>
+
+          <div id="nsLocalWaBar" class="wa-quick-bar hidden">
+            <div style="min-width:0">
+              <div id="nsLocalWaTitle" class="ns-pack-card-title">Saved to Library</div>
+              <div class="addon-sub">Add straight to your WhatsApp sticker tray</div>
+            </div>
+            <button id="nsLocalSaveWaBtn" class="btn btn--primary btn--sm btn--block" type="button"><svg class="ic" aria-hidden="true"><use href="#i-wa"/></svg><span>Save to WhatsApp</span></button>
+          </div>
+
+          <button id="nsPickLocalBtn" class="source-card source-card--primary" type="button">
+            <span class="source-ico"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg></span>
+            <span class="source-text">
+              <span class="source-title">Pick from gallery</span>
+              <span class="source-sub">Photo, GIF, or short video</span>
+            </span>
+            <svg class="ic source-chev" aria-hidden="true"><use href="#i-next"/></svg>
+          </button>
+
+          <div id="nsLocalPickedArea" class="addon-card hidden">
+            <div class="ns-picked-hdr">
+              <span class="addon-pack-label">Selected file</span>
+              <button id="nsLocalChangeBtn" class="btn btn--ghost btn--sm" type="button">Change</button>
+            </div>
+            <div id="nsLocalPreview" class="ns-local-preview hidden"></div>
+            <div class="addon-pill-seg addon-pill-seg--compact" role="group" aria-label="Framing mode">
+              <button type="button" class="addon-pill on" data-ns-fit="ajustar">Fit (pad)</button>
+              <button type="button" class="addon-pill" data-ns-fit="recortar">Fill 1:1</button>
+            </div>
+            <input id="nsLocalTitle" type="text" class="text-in" maxlength="64" placeholder="Sticker name" aria-label="Sticker name" />
+            <div class="ns-local-actions">
+              <button id="nsLocalCaptionBtn" class="btn btn--secondary btn--grow hidden" type="button"><svg class="ic" aria-hidden="true"><use href="#i-type"/></svg><span>Add text</span></button>
+              <button id="nsLocalSaveBtn" class="btn btn--primary btn--grow" type="button" disabled><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Save sticker</span></button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- YouTube Search Results (Replaces Home Quick Area smoothly) -->
@@ -390,8 +455,8 @@
           <button id="soundsBackHomeBtn" class="btn btn--secondary btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg><span>Close</span></button>
         </div>
         <div class="smart-bar">
-          <input id="homeMiInput" type="search" class="smart-in" placeholder="Search meme sounds (blank = trending)…" />
-          <button id="homeMiSearchBtn" class="btn btn--primary btn--sm" type="button">Search</button>
+          <input id="homeMiInput" type="search" class="smart-in" placeholder="Search meme sounds" />
+          <button id="homeMiSearchBtn" class="btn btn--primary btn--sm" type="button">Go</button>
         </div>
         <div id="homeMiStatus" class="status">Preview a sound, then tap Use &amp; pick any video or photo!</div>
         <div id="homeMiList" class="sound-list"></div>
@@ -534,8 +599,8 @@
 
           <div class="sound-actions-row">
             <div class="smart-bar grow">
-              <input id="miInput" type="search" class="smart-in" placeholder="Search meme sounds (MyInstants)…" />
-              <button id="miSearchBtn" class="btn btn--primary btn--sm" type="button">Search</button>
+              <input id="miInput" type="search" class="smart-in" placeholder="Search meme sounds" />
+              <button id="miSearchBtn" class="btn btn--primary btn--sm" type="button">Go</button>
             </div>
             <button id="pickAudioBtn" class="btn btn--secondary" type="button" title="Pick MP3 / Audio file"><svg class="ic" aria-hidden="true"><use href="#i-music"/></svg><span>MP3</span></button>
           </div>
@@ -556,20 +621,171 @@
     </div>
   </main>
 
+  <!-- EXPLORE SECTION (Meme Templates & Online Sticker Packs) -->
+  <main id="sectionNormal" class="main-wrap hidden">
+    <div class="addon-shell">
+      <div class="addon-head">
+        <h2 class="addon-title">Explore</h2>
+        <button id="nsPackChipBtn" class="pack-chip-btn" type="button" aria-label="Choose target sticker pack">
+          <span class="pack-chip-text">Pack: All</span>
+          <svg class="ic ic-xs" aria-hidden="true"><use href="#i-down"/></svg>
+        </button>
+      </div>
+
+      <div class="addon-pill-seg" role="tablist" aria-label="Explore source">
+        <button type="button" class="addon-pill on" data-ns-tab="memes" role="tab" aria-selected="true">Memes</button>
+        <button type="button" class="addon-pill" data-ns-tab="packs" role="tab" aria-selected="false">Packs</button>
+      </div>
+
+      <div id="nsStatus" class="addon-banner hidden" role="status" aria-live="polite"></div>
+
+      <div id="nsQuickWaBar" class="wa-quick-bar hidden">
+        <div style="min-width:0">
+          <div id="nsQuickWaTitle" class="ns-pack-card-title">Saved to Library</div>
+          <div class="addon-sub">Ready for your WhatsApp sticker tray</div>
+        </div>
+        <button id="nsQuickSaveWaBtn" class="btn btn--primary btn--sm btn--block" type="button"><svg class="ic" aria-hidden="true"><use href="#i-wa"/></svg><span>Save to WhatsApp</span></button>
+      </div>
+
+      <!-- Subtab: Meme Templates & Sticker Search -->
+      <div id="nsPanelMemes" class="addon-stack">
+        <div class="smart-bar">
+          <svg class="ic muted-svg" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="nsSearchIn" type="search" class="smart-in" placeholder="Search memes or stickers" aria-label="Search memes or stickers" enterkeyhint="search" />
+          <button id="nsSearchBtn" class="btn btn--primary btn--sm" type="button">Go</button>
+        </div>
+        <div id="nsMemeGrid" class="ns-grid"></div>
+      </div>
+
+      <!-- Subtab: Online Sticker Packs -->
+      <div id="nsPanelPacks" class="addon-stack hidden">
+        <div id="nsPackListWrap" class="addon-stack">
+          <div class="smart-bar">
+            <svg class="ic muted-svg" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="nsPackSearchIn" type="search" class="smart-in" placeholder="Search sticker packs" aria-label="Search sticker packs" enterkeyhint="search" />
+            <button id="nsPackSearchClearBtn" class="btn btn--icon btn--plain ns-search-clear hidden" type="button" aria-label="Clear pack search"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-close"/></svg></button>
+            <button id="nsPackSearchBtn" class="btn btn--primary btn--sm" type="button">Go</button>
+          </div>
+          <div class="chips" role="tablist" aria-label="Pack sort">
+            <button type="button" class="chip on" data-ns-pack-tag="trending">Trending</button>
+            <button type="button" class="chip" data-ns-pack-tag="latest">Latest</button>
+          </div>
+          <div id="nsPackList" class="ns-pack-list"></div>
+          <button id="nsPacksMoreBtn" class="btn btn--secondary btn--block hidden" type="button">Load more packs</button>
+        </div>
+
+        <div id="nsPackDetail" class="addon-stack hidden">
+          <div class="ns-detail-hdr">
+            <button id="nsDetailBackBtn" class="btn btn--icon btn--plain" type="button" aria-label="Back to packs"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button>
+            <div class="grow" style="min-width:0">
+              <div id="nsDetailTitle" class="ns-pack-card-title"></div>
+              <div id="nsDetailSub" class="addon-sub"></div>
+            </div>
+          </div>
+          <div id="nsDetailWarn" class="addon-banner addon-banner--warn hidden"></div>
+          <div class="ns-detail-actions">
+            <button id="nsImportPackBtn" class="btn btn--primary btn--grow" type="button">Download pack</button>
+            <button id="nsAddWaBtn" class="btn btn--secondary btn--grow hidden" type="button">Add to WhatsApp</button>
+          </div>
+          <div id="nsImportProgressWrap" class="dl-progress-wrap hidden">
+            <div class="bar"><div id="nsImportBarIn"></div></div>
+            <div class="dl-progress-row">
+              <span id="nsImportPhase">Downloading…</span>
+              <button id="nsCancelImportBtn" class="btn btn--secondary btn--sm" type="button">Cancel</button>
+            </div>
+          </div>
+          <div id="nsDetailGrid" class="ns-grid"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- DOWNLOADER SECTION (YouTube with quality picker, Instagram Reels instant, .m4a audio only) -->
+  <main id="sectionDownloader" class="main-wrap hidden">
+    <div class="addon-shell">
+      <div class="addon-head-col">
+        <h2 class="addon-title">Download</h2>
+        <p class="addon-sub">YouTube MP4/M4A · Reels · up to 250 MB</p>
+      </div>
+
+      <div class="addon-pill-seg" role="tablist" aria-label="Download format">
+        <button type="button" class="addon-pill on" data-dl-mode="video" role="tab" aria-selected="true">Video (MP4)</button>
+        <button type="button" class="addon-pill" data-dl-mode="audio" role="tab" aria-selected="false">Audio (.m4a)</button>
+      </div>
+
+      <div class="smart-bar">
+        <svg class="ic muted-svg" aria-hidden="true"><use href="#i-link"/></svg>
+        <input id="dlInput" type="search" class="smart-in" autocomplete="off" placeholder="Paste YouTube or Reel link" aria-label="YouTube or Instagram Reel link" enterkeyhint="go" />
+        <button id="dlPasteBtn" class="btn btn--icon btn--plain" type="button" aria-label="Paste link"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg></button>
+        <button id="dlGoBtn" class="btn btn--primary btn--sm" type="button">Go</button>
+      </div>
+
+      <div id="dlStatus" class="addon-banner hidden" role="status" aria-live="polite"></div>
+
+      <div id="dlProbeCard" class="dl-probe-card hidden">
+        <div class="dl-probe-top">
+          <img id="dlProbeThumb" src="./icon.png" class="dl-probe-thumb hidden" alt="" />
+          <div class="grow" style="min-width:0">
+            <div id="dlProbeTitle" class="dl-probe-title"></div>
+            <div id="dlProbeMeta" class="dl-probe-meta num"></div>
+          </div>
+        </div>
+        <div id="dlQualityWrap" class="addon-stack-sm hidden">
+          <div class="addon-pack-label">Quality</div>
+          <div id="dlQualityGrid" class="dl-quality-grid"></div>
+        </div>
+        <button id="dlStartBtn" class="btn btn--primary btn--lg btn--block" type="button">
+          <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
+          <span id="dlStartLabel">Download MP4</span>
+        </button>
+      </div>
+
+      <div id="dlProgressWrap" class="addon-card dl-progress-wrap hidden">
+        <div class="bar"><div id="dlBarIn"></div></div>
+        <div class="dl-progress-row">
+          <span id="dlPhase">Downloading…</span>
+          <span id="dlPct" class="num"></span>
+        </div>
+        <button id="dlCancelBtn" class="btn btn--secondary btn--sm" type="button">Cancel</button>
+      </div>
+
+      <div id="dlResultCard" class="addon-card hidden">
+        <div class="dl-result-hdr">
+          <div class="grow" style="min-width:0">
+            <div id="dlResultTitle" class="ns-pack-card-title">Saved to Gallery</div>
+            <div id="dlResultSub" class="addon-sub num"></div>
+          </div>
+          <button id="dlShareBtn" class="btn btn--primary btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg><span>Share</span></button>
+        </div>
+      </div>
+
+      <div id="dlSearchResults" class="dl-history-list hidden"></div>
+
+      <div id="dlHistoryWrap" class="addon-stack-md hidden">
+        <div class="addon-head">
+          <span class="section-heading">Recent downloads</span>
+          <button id="dlClearHistoryBtn" class="btn btn--ghost btn--sm" type="button">Clear</button>
+        </div>
+        <div id="dlHistoryList" class="dl-history-list"></div>
+      </div>
+    </div>
+  </main>
+
   <!-- MY STICKERS LIBRARY -->
   <main id="sectionLibrary" class="main-wrap hidden">
     <div class="lib-shell">
       <div class="stickers-hdr">
-        <div>
+        <div class="grow" style="min-width:0">
           <h2 class="lib-title">My Stickers</h2>
           <div id="libCountLabel" class="muted">Saved on device</div>
         </div>
-        <div id="libActions" class="row" style="gap:6px">
-          <button id="packMenuBtn" class="btn btn--icon btn--plain hidden" type="button" aria-label="Pack options"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
-          <button id="sendAllToYouBtn" class="btn btn--primary btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg><span>Send all</span></button>
-        </div>
+        <button id="packMenuBtn" class="btn btn--icon btn--plain hidden" type="button" aria-label="Pack options"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
       </div>
       <div id="packChips" class="pack-chips hidden" role="tablist" aria-label="Sticker packs"></div>
+      <div id="libActions" class="lib-action-bar">
+        <button id="libSaveWaBtn" class="btn btn--secondary btn--sm btn--grow" type="button" title="Save stickers directly to WhatsApp tray"><svg class="ic" aria-hidden="true"><use href="#i-wa"/></svg><span>Save to WA</span></button>
+        <button id="sendAllToYouBtn" class="btn btn--primary btn--sm btn--grow" type="button"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg><span>Send all</span></button>
+      </div>
       <div id="libStatus" class="status">Tap a sticker to replay it with sound.</div>
       <div id="libGrid" class="lib-grid"></div>
       <div id="packEmpty" class="empty-state empty-state--compact hidden">
@@ -587,10 +803,13 @@
     </div>
   </main>
 
-  <!-- SETTINGS (3rd bottom tab) -->
+  <!-- SETTINGS (Opened from top-right gear icon) -->
   <main id="sectionSettings" class="main-wrap hidden">
     <div class="lib-shell settings-shell">
-      <h2 class="lib-title">Settings</h2>
+      <div class="settings-topbar">
+        <button id="settingsBackBtn" class="btn btn--icon btn--plain" type="button" aria-label="Back"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button>
+        <h2 class="lib-title">Settings</h2>
+      </div>
 
       <div class="settings-heading">Appearance</div>
       <div class="settings-list">
@@ -653,26 +872,27 @@
           <img id="resImg" src="./icon.png" class="sticker-thumb" alt="Sticker preview" />
           <span id="resSoundBadge" class="play-badge"><svg class="ic ic-xs" aria-hidden="true"><use href="#i-sound"/></svg></span>
         </div>
-        <div class="grow">
-          <div class="res-ready-title"><span class="ready-tick"><svg class="ic ic-xs" aria-hidden="true"><use href="#i-check"/></svg></span>Sticker ready!</div>
+        <div class="grow" style="min-width:0">
+          <div class="res-ready-title"><span class="ready-tick"><svg class="ic ic-xs" aria-hidden="true"><use href="#i-check"/></svg></span>Sticker ready</div>
           <div id="resInfo" class="muted num res-info"></div>
           <div id="resReplayHint" class="res-hint">Tap the sticker to replay</div>
         </div>
+        <button id="resultDoneBtn" class="btn btn--icon btn--plain" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
 
       <div class="sheet-actions">
-        <button id="sendAudioWaBtn" class="btn btn--primary btn--lg btn--block" type="button"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg><span>Send to me on WhatsApp</span></button>
+        <button id="resSaveWaBtn" class="btn btn--primary btn--lg btn--block" type="button"><svg class="ic" aria-hidden="true"><use href="#i-wa"/></svg><span>Save to WhatsApp</span></button>
         <button id="resPackRow" class="list-row res-pack-row" type="button">
           <span class="list-ico"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg></span>
           <span class="source-text">
-            <span class="source-title">Saved in My Stickers</span>
+            <span class="source-title">Saved in Library</span>
             <span id="resPackLabel" class="source-sub">Saving…</span>
           </span>
           <span class="res-pack-change">Pack<svg class="ic ic-xs" aria-hidden="true"><use href="#i-down"/></svg></span>
         </button>
         <div class="res-row">
+          <button id="sendAudioWaBtn" class="btn btn--secondary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg><span>Send to self</span></button>
           <button id="resShareBtn" class="btn btn--secondary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg><span>Share…</span></button>
-          <button id="resultDoneBtn" class="btn btn--secondary" type="button"><span>Done</span></button>
         </div>
       </div>
     </div>
@@ -776,7 +996,6 @@
       <button id="whatsNewDoneBtn" class="btn btn--primary btn--block" type="button">Got it</button>
     </div>
   </div>
-
 
   <!-- HOW IT WORKS DIALOG -->
   <div id="helpModalBackdrop" class="center-backdrop hidden">
@@ -890,11 +1109,94 @@
     </div>
   </div>
 
+  <!-- FOCUSED FULL-HEIGHT CAPTION EDITOR (Matches Audio Editor 3-Tab Tool Dock) -->
+  <div id="nsCaptionModal" class="cap-shell hidden" role="dialog" aria-modal="true" aria-labelledby="nsCaptionTitle">
+    <div class="cap-topbar">
+      <button id="nsCapCancelBtn" class="btn btn--ghost btn--neutral btn--sm" type="button">Cancel</button>
+      <div id="nsCaptionTitle" class="cap-title">Edit sticker</div>
+      <button id="nsCapSaveBtn" class="btn btn--primary btn--sm" type="button">Save</button>
+    </div>
+
+    <div class="cap-stage">
+      <div class="cap-stage-bar">
+        <button id="nsCapAddLayerBtn" class="cap-add-pill" type="button"><svg class="ic ic-xs" aria-hidden="true"><use href="#i-plus"/></svg><span>Text</span></button>
+      </div>
+      <div class="ns-caption-preview-wrap">
+        <canvas id="nsCaptionCanvas" class="ns-caption-canvas" width="512" height="512" aria-label="Sticker caption preview"></canvas>
+      </div>
+      <div class="cap-stage-hint">Drag text anywhere on sticker</div>
+      <div id="nsCapStatus" class="addon-banner hidden" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="tool-tabs cap-tool-tabs" role="tablist" aria-label="Caption editor tools">
+      <button type="button" class="tool-tab active" data-cap-tool="text" role="tab" aria-selected="true">
+        <svg class="ic ic-sm" aria-hidden="true"><use href="#i-type"/></svg><span>Text</span>
+      </button>
+      <button type="button" class="tool-tab" data-cap-tool="style" role="tab" aria-selected="false">
+        <svg class="ic ic-sm" aria-hidden="true"><use href="#i-style"/></svg><span>Style</span>
+      </button>
+      <button type="button" class="tool-tab" data-cap-tool="frame" role="tab" aria-selected="false">
+        <svg class="ic ic-sm" aria-hidden="true"><use href="#i-crop"/></svg><span>Frame</span>
+      </button>
+    </div>
+
+    <div class="cap-dock">
+      <!-- TOOL 1: TEXT LAYERS & INPUT -->
+      <div id="capPanelText" class="cap-panel">
+        <div class="ns-cap-layers-bar">
+          <div id="nsCapLayers" class="ns-cap-layer-pills" role="tablist" aria-label="Text layers"></div>
+          <button id="nsCapDeleteLayerBtn" class="btn btn--icon btn--plain" type="button" aria-label="Delete selected text"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </div>
+        <textarea id="nsCapTextIn" class="text-in ns-cap-textarea" rows="2" maxlength="120" placeholder="Type caption text (Enter for new line)" aria-label="Selected caption text"></textarea>
+      </div>
+
+      <!-- TOOL 2: FONT, COLOR, OUTLINE & SIZE -->
+      <div id="capPanelStyle" class="cap-panel hidden">
+        <div id="nsCapFontRow" class="ns-cap-font-row" role="radiogroup" aria-label="Font style"></div>
+        <div class="ns-caption-row">
+          <div class="ns-color-chips" role="radiogroup" aria-label="Text color">
+            <button type="button" class="ns-color-chip ns-color-chip--white on" data-ns-cap-color="#ffffff" aria-label="White text"></button>
+            <button type="button" class="ns-color-chip ns-color-chip--yellow" data-ns-cap-color="#ffd400" aria-label="Yellow text"></button>
+            <button type="button" class="ns-color-chip ns-color-chip--black" data-ns-cap-color="#111111" aria-label="Black text"></button>
+            <button type="button" class="ns-color-chip ns-color-chip--red" data-ns-cap-color="#ff3b30" aria-label="Red text"></button>
+            <button type="button" class="ns-color-chip ns-color-chip--cyan" data-ns-cap-color="#32d2ff" aria-label="Cyan text"></button>
+          </div>
+          <button id="nsCapOutlineBtn" class="cap-outline-pill on" type="button" aria-pressed="true">Outline: On</button>
+        </div>
+        <div class="ns-caption-slider-wrap">
+          <span class="addon-pack-label">Size</span>
+          <input id="nsCapSizeIn" class="ns-caption-slider" type="range" min="24" max="72" step="2" value="44" aria-label="Caption font size" />
+          <span id="nsCapSizeVal" class="muted num">44 px</span>
+        </div>
+      </div>
+
+      <!-- TOOL 3: FRAME, NAME & PACK -->
+      <div id="capPanelFrame" class="cap-panel hidden">
+        <div class="addon-pill-seg addon-pill-seg--compact" role="group" aria-label="Sticker framing mode">
+          <button type="button" class="addon-pill on" data-ns-cap-fit="ajustar">Fit (pad)</button>
+          <button type="button" class="addon-pill" data-ns-cap-fit="recortar">Fill 1:1</button>
+        </div>
+        <input id="nsCapNameIn" type="text" class="text-in" maxlength="64" placeholder="Sticker name" aria-label="Sticker name" />
+        <button id="nsCapPackBtn" class="list-row cap-pack-row" type="button">
+          <span class="list-ico"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg></span>
+          <span class="source-text">
+            <span class="source-title">Save to pack</span>
+            <span id="nsCapPackVal" class="source-sub">No pack (All)</span>
+          </span>
+          <svg class="ic source-chev" aria-hidden="true"><use href="#i-down"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div id="toastBar" class="toast hidden" role="status" aria-live="polite"></div>
 
   <audio id="auxAudio" preload="auto"></audio>
   <script src="./convert.js"></script>
   <script src="./festive.js"></script>
   <script src="./studio.js"></script>
+  <script src="./caption-editor.js"></script>
+  <script src="./normal-stickers.js"></script>
+  <script src="./downloader.js"></script>
 </body>
 </html>

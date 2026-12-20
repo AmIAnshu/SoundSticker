@@ -18,6 +18,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         app:labelVisibilityMode="labeled"
+        app:itemTextAppearanceActive="@style/SoundSticker.BottomNavText"
+        app:itemTextAppearanceInactive="@style/SoundSticker.BottomNavText"
         app:menu="@menu/bottom_nav" />
 
 </LinearLayout>

@@ -14,6 +14,9 @@ object SecurityValidators {
 
     const val ASSET_HOST = "appassets.androidplatform.net"
     const val MAX_LOCAL_MEDIA_BYTES = 100L * 1024L * 1024L // 100 MB cap for picked/shared files
+    const val MAX_DOWNLOAD_MEDIA_BYTES = 250L * 1024L * 1024L // 250 MB safety cap for Downloader tab only
+    const val MAX_MEME_IMAGE_BYTES = 10L * 1024L * 1024L   // 10 MB cap for downloaded meme templates
+    const val MAX_STICKER_DOWNLOAD_BYTES = 5L * 1024L * 1024L // 5 MB cap for downloaded online stickers
     const val MAX_STICKER_BYTES = 1_048_576               // 1 MB hard WhatsApp sticker cap
     const val MAX_AUDIO_BYTES = 1_048_576                 // 1 MB hard WhatsApp audio sticker cap
     const val MAX_SHARE_WEBP_BYTES = 2 * 1024 * 1024      // 2 MB cap for share intent
@@ -24,7 +27,18 @@ object SecurityValidators {
         "i.ytimg.com",
         "yt3.ggpht.com",
         "lh3.googleusercontent.com",
+        "api.memegen.link",
+        "i.imgflip.com",
+        "cdn.stickers.gg",
     )
+
+    private val ALLOWED_MEME_IMAGE_HOSTS = setOf(
+        "api.memegen.link",
+        "i.imgflip.com",
+    )
+
+    private const val STICKER_API_HOST = "stickerapi.sbs"
+    private const val STICKER_CDN_HOST = "cdn.stickers.gg"
 
     private val ALLOWED_MEDIA_EXTENSIONS = setOf(
         "mp4", "webm", "mov", "mkv", "3gp", "m4v",
@@ -121,6 +135,30 @@ object SecurityValidators {
             false
         }
     }
+
+    private fun isAllowedExactHttpsHost(url: String?, allowedHosts: Set<String>, maxLen: Int = 2048): Boolean {
+        if (url.isNullOrBlank() || url.length > maxLen) return false
+        return try {
+            val uri = URI(url)
+            val scheme = uri.scheme?.lowercase() ?: return false
+            val host = uri.host?.lowercase() ?: return false
+            scheme == "https" && uri.userInfo == null && (uri.port == -1 || uri.port == 443) && host in allowedHosts
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Strictly validates meme template image URLs (HTTPS-only memegen.link or imgflip CDN). */
+    fun isAllowedMemeImageUrl(url: String?): Boolean =
+        isAllowedExactHttpsHost(url, ALLOWED_MEME_IMAGE_HOSTS)
+
+    /** Strictly validates Sticker API endpoints (HTTPS-only stickerapi.sbs). */
+    fun isAllowedStickerApiUrl(url: String?): Boolean =
+        isAllowedExactHttpsHost(url, setOf(STICKER_API_HOST))
+
+    /** Strictly validates Sticker image CDN URLs (HTTPS-only cdn.stickers.gg). */
+    fun isAllowedStickerCdnUrl(url: String?): Boolean =
+        isAllowedExactHttpsHost(url, setOf(STICKER_CDN_HOST))
 
     /** Sanitizes a filename extension against a strict media allowlist (blocks html/svg/js/apk/traversal). */
     fun sanitizeMediaExtension(displayName: String?, mimeType: String?): String {

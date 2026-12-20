@@ -230,6 +230,13 @@
   let dismissedUpdateTag = sessionStorage.getItem("ss_dismissed_update") || "";
 
   const WHATS_NEW_FLASH = {
+    "1.9.0": [
+      "Save to WhatsApp tray directly: add Audio Stickers (.opus Sticker Sounds on WhatsApp 2.26.48.10+) & Regular Stickers with zero logo padding",
+      "Silky 24–30 FPS animated & audio stickers at full 512×512 (under 500 KB for WhatsApp)",
+      "Cleaner 4-tab layout (Create, Explore, Download, Library) with Settings in the top bar",
+      "Explore tab: browse trending meme templates & online sticker packs, plus movable multi-text Caption Editor",
+      "Download tab: save YouTube videos (quality picker), Instagram Reels & .m4a audio straight to Gallery",
+    ],
     "1.8.4": [
       "Fixed \"This video is not available\" when loading YouTube videos",
     ],
@@ -488,7 +495,7 @@
       : (linking ? "Linking…" : "Not linked");
     $("waNudgeBar").classList.toggle("hidden", conn);
 
-    setBtn("sendAudioWaBtn", conn ? "Send to me on WhatsApp" : "Link WhatsApp to send", conn ? "send" : "wa");
+    setBtn("sendAudioWaBtn", "Send to self", conn ? "send" : "wa");
 
     if (conn) {
       const masked = state.waPhone ? `+${state.waPhone}` : "WhatsApp";
@@ -2109,7 +2116,7 @@
       $("resPackLabel").textContent = "Saving…";
       closeSheet("shareSheetBackdrop");
       const i = res.info;
-      $("resInfo").textContent = `${fmtT(i.duracion)} · ${i.lado}×${i.lado} · ${fmtB(i.webpBytes)}${u2 ? " · Audio ON" : ""}`;
+      $("resInfo").textContent = `${fmtT(i.duracion)} · ${i.lado}×${i.lado}${i.fps ? ` · ${i.fps} fps` : ""} · ${fmtB(i.webpBytes)}${u2 ? " · Audio ON" : ""}`;
 
       const hasVideoClip = state.visualKind === "video" && !!state.sourceCacheFileName;
       $("shareClipBtn").classList.toggle("hidden", !hasVideoClip);
@@ -2261,6 +2268,37 @@
       showToast("Error: " + e.message);
     } finally {
       $("forwardWaBtn").disabled = false;
+    }
+  });
+
+  $("resSaveWaBtn")?.addEventListener("click", async () => {
+    const btn = $("resSaveWaBtn");
+    btn.disabled = true;
+    setBusy("resSaveWaBtn", true);
+    try {
+      const packId = state.savedSticker?.packId || "";
+      const res = await nativeCall("saveToWhatsAppTray", [packId, false]);
+      showToast(res.message || "Saved to WhatsApp Sticker Tray!");
+    } catch (e) {
+      if (e.name !== "AbortError") showToast(e.message, { error: true });
+    } finally {
+      btn.disabled = false;
+      setBusy("resSaveWaBtn", false);
+    }
+  });
+
+  $("libSaveWaBtn")?.addEventListener("click", async () => {
+    const btn = $("libSaveWaBtn");
+    btn.disabled = true;
+    setBusy("libSaveWaBtn", true);
+    try {
+      const res = await nativeCall("saveToWhatsAppTray", [libFilter || "", false]);
+      showToast(res.message || "Saved to WhatsApp Sticker Tray!");
+    } catch (e) {
+      if (e.name !== "AbortError") showToast(e.message, { error: true });
+    } finally {
+      btn.disabled = false;
+      setBusy("libSaveWaBtn", false);
     }
   });
 
@@ -2723,7 +2761,7 @@
     $("libEmpty").classList.toggle("hidden", !(total === 0 && !libFilter));
     $("packEmpty").classList.toggle("hidden", !(libFilter && items.length === 0));
     $("packEmptyName").textContent = pName;
-    $("libActions").classList.toggle("hidden", total === 0 && !libFilter);
+    $("libActions").classList.toggle("hidden", items.length === 0);
     $("packMenuBtn").classList.toggle("hidden", !libFilter);
     const sendBtn = $("sendAllToYouBtn");
     sendBtn.classList.toggle("hidden", items.length === 0);
@@ -2811,14 +2849,52 @@
     }
   });
 
+  // Expose minimal bridge helper for additive tab modules (normal-stickers.js, downloader.js, caption-editor.js).
+  window.SSBridge = { call: nativeCall, on: onNativeEvent, fmtB, fmtT, iconEl, openPackPicker, showToast, haptic };
+
+  // Unified Create tab switcher (Audio Sticker vs Silent Sticker)
+  function setCreateMode(mode) {
+    const isSilent = mode === "silent";
+    document.querySelectorAll("[data-create-mode]").forEach((btn) => {
+      const on = btn.dataset.createMode === (isSilent ? "silent" : "audio");
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    $("homeAudioPane")?.classList.toggle("hidden", isSilent);
+    $("nsPanelLocal")?.classList.toggle("hidden", !isSilent);
+    if (isSilent) window.SSAddons?.refreshPacks?.();
+  }
+  document.querySelectorAll("[data-create-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => setCreateMode(btn.dataset.createMode));
+  });
+
   // ============================================================ Native Navigation & Android Share Events
-  onNativeEvent("switchSection", (d) => {
+  let activeSection = "create";
+  let lastNonSettingsSection = "create";
+
+  function showSection(sec) {
     stopPlayback();
-    const sec = d.section || "create";
+    if (sec !== "settings") lastNonSettingsSection = sec;
+    activeSection = sec;
     $("sectionCreate").classList.toggle("hidden", sec !== "create");
+    $("sectionNormal")?.classList.toggle("hidden", sec !== "normal");
+    $("sectionDownloader")?.classList.toggle("hidden", sec !== "downloader");
     $("sectionLibrary").classList.toggle("hidden", sec !== "library");
     $("sectionSettings").classList.toggle("hidden", sec !== "settings");
     if (sec === "library") loadLibrary();
+    if (sec === "normal") window.SSAddons?.onNormalShown?.();
+    if (sec === "create") window.SSAddons?.refreshPacks?.();
+    syncOverlayOpen();
+  }
+
+  $("openSettingsBtn")?.addEventListener("click", () => {
+    if (activeSection === "settings") showSection(lastNonSettingsSection);
+    else showSection("settings");
+  });
+  $("settingsBackBtn")?.addEventListener("click", () => showSection(lastNonSettingsSection));
+
+  onNativeEvent("switchSection", (d) => {
+    showSection(d.section || "create");
   });
 
   onNativeEvent("exitEditor", () => {
@@ -2826,7 +2902,7 @@
   });
 
   // ============================================================ Android Back closes the top overlay first
-  const OVERLAY_IDS = ["resultBox", "shareSheetBackdrop", "packPickerBackdrop", "packMenuBackdrop", "cardMenuBackdrop", "waModal",
+  const OVERLAY_IDS = ["sectionSettings", "nsCaptionModal", "resultBox", "shareSheetBackdrop", "packPickerBackdrop", "packMenuBackdrop", "cardMenuBackdrop", "waModal",
     "sentModalBackdrop", "updateModalBackdrop", "whatsNewModalBackdrop", "helpModalBackdrop"];
   const openOverlays = () => OVERLAY_IDS.map((id) => $(id)).filter((el) => el && !el.classList.contains("hidden"));
   let lastOverlayOpen = null;
@@ -2846,12 +2922,15 @@
     if (top.id === "waModal") closeWaModal();
     else if (top.id === "whatsNewModalBackdrop") dismissWhatsNew();
     else if (top.id === "updateModalBackdrop" && state.updatingApk) return;
+    else if (top.id === "nsCaptionModal") window.SSAddons?.captionEditor?.close?.();
+    else if (top.id === "sectionSettings") showSection(lastNonSettingsSection);
     else top.classList.add("hidden");
     syncOverlayOpen();
   });
 
   onNativeEvent("sharedYouTubeUrl", (d) => {
     if (state.inEditor) exitEditor();
+    setCreateMode("audio");
     setHomeMode("default");
     $("ytInput").value = d.url || "";
     updateSearchBtnLabel();
@@ -2860,6 +2939,7 @@
 
   onNativeEvent("sharedInstagramUrl", (d) => {
     if (state.inEditor) exitEditor();
+    setCreateMode("audio");
     setHomeMode("default");
     $("ytInput").value = d.url || "";
     updateSearchBtnLabel();

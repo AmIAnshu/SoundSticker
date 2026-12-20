@@ -416,4 +416,36 @@ class ProvidersAndStorageTest {
         assertEquals(2, after.size) // stickers kept
         assertTrue(after.all { it.packId == "" })
     }
+
+    @Test
+    fun stickerStorage_traySoundAndStaticPackValidation() {
+        val storage = StickerStorage(tempFolder.root)
+        val animWebp = "RIFF0000WEBPVP8X0000".toByteArray() + byteArrayOf(0x02) + ByteArray(9)
+        val stillWebp = "RIFF0000WEBPVP8X0000".toByteArray() + byteArrayOf(0x00) + ByteArray(9)
+        val validOgg = "OggS".toByteArray() + ByteArray(64)
+        val oversizedOgg = "OggS".toByteArray() + ByteArray(StickerStorage.MAX_TRAY_SOUND_BYTES.toInt() + 10)
+        val badAudio = "NOT_OGG_HEADER".toByteArray()
+
+        val withSound = storage.save("Sound", animWebp, validOgg, JSONObject().put("lado", 512).put("duracionAudio", 4.2))
+        val tooBigSound = storage.save("TooBig", animWebp, oversizedOgg, JSONObject().put("lado", 512).put("duracionAudio", 4.0))
+        val tooLongSound = storage.save("TooLong", animWebp, validOgg, JSONObject().put("lado", 512).put("duracionAudio", 12.0))
+        val corruptSound = storage.save("BadHdr", animWebp, badAudio, JSONObject().put("lado", 512).put("duracionAudio", 2.0))
+        val staticPhoto = storage.save("Photo", stillWebp, ByteArray(0), JSONObject().put("lado", 512))
+
+        val opusAlias = storage.traySoundFileName(withSound)
+        assertTrue("Valid Ogg/Opus sound must expose .opus extension", opusAlias.endsWith(".opus"))
+        assertNotNull("findSoundByFileName must resolve .opus alias to stored .ogg", storage.findSoundByFileName(opusAlias))
+        assertNull("findSoundByFileName must block traversal", storage.findSoundByFileName("../evil.opus"))
+
+        // Invalid/oversized/too-long sounds return "" so WhatsApp never rejects the pack
+        assertEquals("", storage.traySoundFileName(tooBigSound))
+        assertEquals("", storage.traySoundFileName(tooLongSound))
+        assertEquals("", storage.traySoundFileName(corruptSound))
+        assertEquals("", storage.traySoundFileName(staticPhoto))
+
+        // Static pack exposes only valid 512x512 static WebPs
+        val statics = storage.trayStaticStickers()
+        assertEquals(1, statics.size)
+        assertEquals(staticPhoto.id, statics[0].id)
+    }
 }

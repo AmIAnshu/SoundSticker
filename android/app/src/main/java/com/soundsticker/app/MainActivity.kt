@@ -121,13 +121,20 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onSelectNavTab = { tab ->
+                if (tab == "settings") {
+                    studioBridge.emitEvent("switchSection", JSONObject().put("section", "settings"))
+                    return@StudioBridge
+                }
                 val targetId = when (tab) {
+                    "normal" -> R.id.nav_normal_stickers
+                    "downloader" -> R.id.nav_downloader
                     "library" -> R.id.nav_stickers
-                    "settings" -> R.id.nav_settings
                     else -> R.id.nav_create
                 }
                 if (bottomNav.selectedItemId != targetId) {
                     bottomNav.selectedItemId = targetId
+                } else {
+                    studioBridge.emitEvent("switchSection", JSONObject().put("section", tab))
                 }
             },
             onSetBottomNavVisible = { visible ->
@@ -321,16 +328,29 @@ class MainActivity : AppCompatActivity() {
                     studioBridge.emitEvent("switchSection", JSONObject().put("section", "create"))
                     true
                 }
+                R.id.nav_normal_stickers -> {
+                    studioBridge.emitEvent("switchSection", JSONObject().put("section", "normal"))
+                    true
+                }
+                R.id.nav_downloader -> {
+                    studioBridge.emitEvent("switchSection", JSONObject().put("section", "downloader"))
+                    true
+                }
                 R.id.nav_stickers -> {
                     studioBridge.emitEvent("switchSection", JSONObject().put("section", "library"))
                     true
                 }
-                R.id.nav_settings -> {
-                    studioBridge.emitEvent("switchSection", JSONObject().put("section", "settings"))
-                    true
-                }
                 else -> false
             }
+        }
+        bottomNav.setOnItemReselectedListener { item ->
+            val sec = when (item.itemId) {
+                R.id.nav_normal_stickers -> "normal"
+                R.id.nav_downloader -> "downloader"
+                R.id.nav_stickers -> "library"
+                else -> "create"
+            }
+            studioBridge.emitEvent("switchSection", JSONObject().put("section", sec))
         }
     }
 
@@ -459,6 +479,8 @@ class MainActivity : AppCompatActivity() {
         WaPairKeepAliveService.stop(this)
         waEngine.shutdown()
         studioBridge.cancelDownload()
+        studioBridge.cancelMediaDownload()
+        studioBridge.cancelStickerImport()
         scope.cancel()
         studioWebView.destroy()
         super.onDestroy()

@@ -9,6 +9,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.soundsticker.app.providers.StickerStorage
+import java.io.File
 import java.io.FileNotFoundException
 
 /**
@@ -36,6 +37,8 @@ class StickerContentProvider : ContentProvider() {
         const val STICKER_FILE_NAME_IN_QUERY = "sticker_file_name"
         const val STICKER_FILE_EMOJI_IN_QUERY = "sticker_emoji"
         const val STICKER_FILE_ACCESSIBILITY_TEXT_IN_QUERY = "sticker_accessibility_text"
+        /** Official WhatsApp Sticker Sounds column (WhatsApp Android 2.26.48.10+; ignored by older versions). */
+        const val STICKER_SOUND_FILE_NAME_IN_QUERY = "sticker_sound_file_name"
 
         const val METADATA = "metadata"
         const val STICKERS = "stickers"
@@ -46,8 +49,6 @@ class StickerContentProvider : ContentProvider() {
         private const val METADATA_CODE_FOR_SINGLE_PACK = 2
         private const val STICKERS_CODE = 3
         private const val STICKERS_ASSET_CODE = 4
-
-        private val STARTER_FILES = listOf("starter_1.webp", "starter_2.webp")
 
         fun authorityFor(packageName: String): String = "$packageName.stickercontentprovider"
     }
@@ -103,20 +104,48 @@ class StickerContentProvider : ContentProvider() {
         val requestedId = if (matcher.match(uri) == METADATA_CODE_FOR_SINGLE_PACK) uri.lastPathSegment else null
         val (packName, publisher, version) = storage.getPackMeta()
         if (requestedId == null || requestedId == StickerStorage.PACK_ID) {
-            cursor.newRow().apply {
-                add(StickerStorage.PACK_ID)
-                add(packName)
-                add(publisher)
-                add(TRAY_ICON_FILE)
-                add("")
-                add("")
-                add("")
-                add("")
-                add("")
-                add("")
-                add(version.toString())
-                add(0) // allow cache
-                add(1) // animated_sticker_pack = true
+            val animStickers = storage.trayStickers()
+            if (animStickers.size >= StickerStorage.MIN_TRAY_STICKERS) {
+                cursor.newRow().apply {
+                    add(StickerStorage.PACK_ID)
+                    add(packName)
+                    add(publisher)
+                    add(TRAY_ICON_FILE)
+                    add("")
+                    add("")
+                    add("")
+                    add("")
+                    add("")
+                    add("")
+                    add(storage.trayVersionForDefault(packName, version, animStickers))
+                    add(0) // allow cache
+                    add(1) // animated_sticker_pack = true
+                }
+            }
+        }
+        if (requestedId == null || requestedId == StickerStorage.PACK_ID_STATIC) {
+            val staticStickers = storage.trayStaticStickers()
+            if (staticStickers.size >= StickerStorage.MIN_TRAY_STICKERS) {
+                val staticName = if (packName == StickerStorage.DEFAULT_PACK_NAME) {
+                    StickerStorage.DEFAULT_STATIC_PACK_NAME
+                } else {
+                    "$packName (Photos)".take(128)
+                }
+                cursor.newRow().apply {
+                    add(StickerStorage.PACK_ID_STATIC)
+                    add(staticName)
+                    add(publisher)
+                    add(TRAY_ICON_FILE)
+                    add("")
+                    add("")
+                    add("")
+                    add("")
+                    add("")
+                    add("")
+                    add(storage.trayVersionForDefault(staticName, version, staticStickers))
+                    add(0)
+                    add(0) // animated_sticker_pack = false (static photos/memes)
+                }
             }
         }
         // Each user pack with enough stickers is its own tray pack (identifier = its pk_ id).
@@ -150,30 +179,33 @@ class StickerContentProvider : ContentProvider() {
             arrayOf(
                 STICKER_FILE_NAME_IN_QUERY,
                 STICKER_FILE_EMOJI_IN_QUERY,
-                STICKER_FILE_ACCESSIBILITY_TEXT_IN_QUERY
+                STICKER_FILE_ACCESSIBILITY_TEXT_IN_QUERY,
+                STICKER_SOUND_FILE_NAME_IN_QUERY
             )
         )
         val requestedId = uri.lastPathSegment
         if (requestedId != null && StickerStorage.isValidPackId(requestedId)) {
             val stickers = storage.trayStickers(requestedId)
             if (stickers.size >= StickerStorage.MIN_TRAY_STICKERS) {
-                for (item in stickers) cursor.addRow(arrayOf(item.webpFile, "😂,🔥", item.name))
+                for (item in stickers) {
+                    cursor.addRow(arrayOf(item.webpFile, "😂,🔥", item.name, storage.traySoundFileName(item)))
+                }
             }
         } else if (requestedId == StickerStorage.PACK_ID) {
-            // WhatsApp allows max 30 stickers per pack and requires at least 3 valid 512x512 animated WebPs <= 500 KB
+            // WhatsApp allows 3..30 valid 512x512 animated WebPs <= 500 KB (never pad with logo stickers!)
             val validUserStickers = storage.trayStickers()
-
-            for (item in validUserStickers) {
-                cursor.addRow(arrayOf(item.webpFile, "😂,🔥", item.name))
+            if (validUserStickers.size >= StickerStorage.MIN_TRAY_STICKERS) {
+                for (item in validUserStickers) {
+                    cursor.addRow(arrayOf(item.webpFile, "😂,🔥", item.name, storage.traySoundFileName(item)))
+                }
             }
-
-            // If the user has fewer than 3 custom stickers so far, pad with starter animated stickers
-            // so WhatsApp accepts the pack immediately on sticker #1!
-            val neededPad = maxOf(0, 3 - validUserStickers.size)
-            for (i in 0 until minOf(neededPad, STARTER_FILES.size)) {
-                cursor.addRow(arrayOf(STARTER_FILES[i], "🎵,✨", "SoundSticker"))
+        } else if (requestedId == StickerStorage.PACK_ID_STATIC) {
+            val validStaticStickers = storage.trayStaticStickers()
+            if (validStaticStickers.size >= StickerStorage.MIN_TRAY_STICKERS) {
+                for (item in validStaticStickers) {
+                    cursor.addRow(arrayOf(item.webpFile, "😂,✨", item.name, storage.traySoundFileName(item)))
+                }
             }
-            // Edge case: 0 user stickers -> add 3rd entry only if needed (user always has >= 1 when clicking Add)
         }
         context?.contentResolver?.let { cursor.setNotificationUri(it, uri) }
         return cursor
@@ -188,15 +220,17 @@ class StickerContentProvider : ContentProvider() {
         if (segments.size != 3) throw FileNotFoundException("Invalid URI segments: $uri")
         val packId = segments[1]
         val fileName = segments[2]
-        if (packId != StickerStorage.PACK_ID && !StickerStorage.isValidPackId(packId)) {
+        val isDefaultAnim = packId == StickerStorage.PACK_ID
+        val isDefaultStatic = packId == StickerStorage.PACK_ID_STATIC
+        val isUserPack = StickerStorage.isValidPackId(packId)
+        if (!isDefaultAnim && !isDefaultStatic && !isUserPack) {
             throw FileNotFoundException("Unknown pack: $packId")
         }
-        val isUserPack = packId != StickerStorage.PACK_ID
 
-        // Tray icon or starter pad animated WebP — materialize once to internal storage so ParcelFileDescriptor always succeeds
-        if (fileName == TRAY_ICON_FILE || (!isUserPack && fileName in STARTER_FILES)) {
-            val outDir = java.io.File(ctx.filesDir, "stickers/_pack_assets").apply { mkdirs() }
-            val outFile = java.io.File(outDir, fileName)
+        // Tray icon (96x96 PNG) — materialize once to internal storage so ParcelFileDescriptor always succeeds
+        if (fileName == TRAY_ICON_FILE) {
+            val outDir = File(ctx.filesDir, "stickers/_pack_assets").apply { mkdirs() }
+            val outFile = File(outDir, fileName)
             if (!outFile.exists() || outFile.length() == 0L) {
                 ctx.assets.open("pack/$fileName").use { input ->
                     outFile.outputStream().use { output -> input.copyTo(output) }
@@ -206,8 +240,24 @@ class StickerContentProvider : ContentProvider() {
             return AssetFileDescriptor(pfd, 0, AssetFileDescriptor.UNKNOWN_LENGTH)
         }
 
-        // User-created 512x512 animated WebP from internal stickers storage
         val storage = StickerStorage(ctx.filesDir)
+
+        // Official WhatsApp Sticker Sound (.opus Ogg/Opus <= 256 KB)
+        if (fileName.endsWith(".opus", true) || fileName.endsWith(".ogg", true)) {
+            val soundFile = storage.findSoundByFileName(fileName)
+                ?: throw FileNotFoundException("Sticker sound not found: $fileName")
+            if (soundFile.length() > StickerStorage.MAX_TRAY_SOUND_BYTES) {
+                throw FileNotFoundException("Sticker sound exceeds 256 KB limit: $fileName")
+            }
+            if (isUserPack) {
+                val belongs = storage.list().any { it.packId == packId && storage.traySoundFileName(it).equals(fileName, true) }
+                if (!belongs) throw FileNotFoundException("Sticker sound not in pack: $fileName")
+            }
+            val pfd = ParcelFileDescriptor.open(soundFile, ParcelFileDescriptor.MODE_READ_ONLY)
+            return AssetFileDescriptor(pfd, 0, AssetFileDescriptor.UNKNOWN_LENGTH)
+        }
+
+        // User-created 512x512 WebP from internal stickers storage
         val file = storage.findWebpByFileName(fileName)
             ?: throw FileNotFoundException("Sticker not found: $fileName")
         if (isUserPack && storage.list().none { it.packId == packId && it.webpFile == fileName }) {
@@ -221,7 +271,15 @@ class StickerContentProvider : ContentProvider() {
         METADATA_CODE -> "vnd.android.cursor.dir/vnd.$authority.$METADATA"
         METADATA_CODE_FOR_SINGLE_PACK -> "vnd.android.cursor.item/vnd.$authority.$METADATA"
         STICKERS_CODE -> "vnd.android.cursor.dir/vnd.$authority.$STICKERS"
-        STICKERS_ASSET_CODE -> if (uri.lastPathSegment == TRAY_ICON_FILE) "image/png" else "image/webp"
+        STICKERS_ASSET_CODE -> {
+            val seg = uri.lastPathSegment.orEmpty().lowercase()
+            when {
+                seg == TRAY_ICON_FILE -> "image/png"
+                seg.endsWith(".opus") || seg.endsWith(".ogg") -> "audio/ogg"
+                seg.endsWith(".m4a") -> "audio/mp4"
+                else -> "image/webp"
+            }
+        }
         else -> throw IllegalArgumentException("Unknown URI: $uri")
     }
 

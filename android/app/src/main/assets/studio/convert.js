@@ -4,28 +4,28 @@
   const WAAS = (window.WAAS = window.WAAS || {});
   const log = (lvl, ev, data) => (WAAS.log ? WAAS.log(lvl, ev, data) : console.log(ev, data));
 
-  const SIDE = 512;                    // max side (512 for static images; 224-384 for silky 30fps video)
-  const MAX_STICKER_BYTES = 960_000;   // WhatsApp Audio Sticker limit is 1 MB (40 KB safety margin)
-  const SAFE_BYTES = 890_000;          // Target estimation margin under 1 MB
-  const MAX_AUDIO_BYTES = 1_000_000;
+  const SIDE = 512;                    // Exact 512x512 required by WhatsApp Sticker Tray (ENABLE_STICKER_PACK)
+  const MAX_STICKER_BYTES = 490_000;   // WhatsApp Tray animated WebP limit is 500 KB (10 KB safety margin)
+  const SAFE_BYTES = 465_000;          // Target estimation margin under 500 KB
+  const MAX_AUDIO_BYTES = 248_000;     // WhatsApp Sticker Sounds limit is 256 KB (14 KB safety margin)
   const SAMPLE_RATE = 48000;
-  const CAPTURE_MEM_BYTES = 260e6;     // RAM cap supporting 10s @ 30fps (300 frames @ 384px)
-  const SIDES = [384, 320, 256, 224, 192, 160, 128, 96];
-  const SAMPLE_SIDES = [384, 320, 256, 224, 192, 160, 128];
-  const FPS_LIST = [30, 25, 20, 15, 12, 10, 8];
-  const Q_MID = 0.32;
-  const Q_MIN = 0.12;
-  const Q_BY_SIDE = { 512: 0.72, 384: 0.65, 320: 0.60, 256: 0.56, 224: 0.54, 192: 0.52, 160: 0.50, 128: 0.46, 96: 0.44 };
+  const CAPTURE_MEM_BYTES = 260e6;
+  const SIDES = [512];
+  const SAMPLE_SIDES = [512];
+  const FPS_LIST = [30, 24, 20, 16, 12, 10, 8, 6];
+  const Q_MID = 0.20;
+  const Q_MIN = 0.02;
+  const Q_BY_SIDE = { 512: 0.62 };
 
-  // Strongly prioritize smooth 30fps motion (no jitter!) while picking the crispest resolution + WebP quality.
-  const FPS_SCORE = { 30: 160, 25: 140, 20: 112, 15: 72, 12: 46, 10: 28, 8: 14 };
+  // Strongly prioritize smooth 24–30 FPS at exact 512x512 while staying cleanly under 500 KB for WhatsApp Tray.
+  const FPS_SCORE = { 30: 320, 24: 270, 20: 170, 16: 115, 12: 75, 10: 50, 8: 32, 6: 16 };
   function score(side, fps, qEst = 0.5) {
-    return (FPS_SCORE[fps] || 0) + (38 * side) / 384 + 18 * qEst - (side < 192 ? (192 - side) * 0.55 : 0);
+    return (FPS_SCORE[fps] || 0) + 28 * qEst;
   }
 
-  // Always capture at 30fps for clips up to 10s so stickers play silky smooth (25-30fps).
+  // Always capture at 24–30 FPS so stickers stay fluid up to the full 10s limit.
   function captureFpsFor(dur) {
-    return dur <= 10 ? 30 : dur <= 20 ? 25 : 20;
+    return dur <= 6.5 ? 30 : 24;
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -529,7 +529,8 @@
       const startMs = Math.round((k * 1000) / fps);
       const endMs = k === count - 1 ? totalMs : Math.min(totalMs, Math.round(((k + 1) * 1000) / fps));
       const idx = Math.min(nCaptured - 1, Math.round((k * captureFps) / fps));
-      out.push({ idx, durationMs: Math.max(1, endMs - startMs) });
+      // WhatsApp requires >= 8ms minimum frame duration on animated WebP stickers
+      out.push({ idx, durationMs: Math.max(16, endMs - startMs) });
     }
     return out;
   }
@@ -538,13 +539,18 @@
   // solo si hace falta para no pasar de 1 MB.
   async function encodeWebp(an, side, fps, exifMeta, { onProgress, signal, syncMs = 0, still = false }) {
     const { frames, dur, captureFps } = an;
+    const opaqueVideo = an.visual?.kind === "video" && an.mode === "recortar";
     const canvas = new OffscreenCanvas(side, side);
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: !opaqueVideo });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     const p = plan(frames.length, dur, fps, captureFps);
-    const qStart = Q_BY_SIDE[side] || 0.5;
+    const qStart = Q_BY_SIDE[side] || 0.62;
     const qList = [];
-    for (let q = qStart; q >= Q_MIN - 1e-9; q -= 0.08) qList.push(+q.toFixed(2));
-    if (qList[qList.length - 1] > Q_MIN) qList.push(Q_MIN);
+    for (let q = qStart; q >= 0.14 - 1e-9; q -= 0.06) qList.push(+q.toFixed(2));
+    for (const low of [0.10, 0.07, 0.05, 0.03, 0.02, 0.01]) {
+      if (qList[qList.length - 1] > low) qList.push(low);
+    }
     const attempts = [];
     let best = null;
     for (let i = 0; i < qList.length; i++) {
@@ -590,7 +596,7 @@
     }
     log("info", "webp:intentos", { side, fps, intentos: attempts });
     if (!best || best.bytes.length > MAX_STICKER_BYTES) {
-      throw new Error(`Exceeds 1 MB even at minimum quality (${Math.round(best.bytes.length / 1000)} KB). Choose lower fps or resolution.`);
+      throw new Error(`Exceeds 500 KB WhatsApp tray limit even at minimum quality (${Math.round((best?.bytes?.length || 0) / 1000)} KB). Try a shorter clip.`);
     }
     return best;
   }
@@ -881,8 +887,9 @@
 
     const captureFps = captureFpsFor(dur);
     const slots = Math.ceil(capDur * captureFps);
-    const maxVideoSide = dur <= 4 ? 384 : 320;
-    const captureSide = Math.max(160, Math.min(maxVideoSide, Math.floor(Math.sqrt(CAPTURE_MEM_BYTES / (4 * slots)))));
+    // Slightly denoised pre-scale (256–384px) upscaled smoothly to 512x512 strips pixel grain and cuts WebP size ~40% so 24–30 FPS fits under 500 KB!
+    const maxVideoSide = dur <= 3.5 ? 384 : dur <= 6.5 ? 320 : 256;
+    const captureSide = Math.max(224, Math.min(maxVideoSide, Math.floor(Math.sqrt(CAPTURE_MEM_BYTES / (4 * slots)))));
     log("info", "analizar:parametros", {
       tipo: visual.kind, archivo: visual.file.name, bytes: visual.file.size, inicio: visual.start || 0, duracionImagen: vDur,
       audioAparte: hasAudio && audio.file !== visual.file, duracionAudio: hasAudio ? audio.dur : 0, ajuste: fit, duracionSticker: dur, modo: mode, crop, captureFps, captureSide,
@@ -894,8 +901,8 @@
       : await captureFrames(visual.file, visual.start || 0, capDur, captureFps, captureSide, mode, capProg, signal, "reproduccion", crop);
     const frames = fitTimeline(captured, capDur, dur, captureFps, fit);
     try {
-      const sides = SAMPLE_SIDES.filter((x) => x <= captureSide);
-      if (!sides.length) sides.push(160);
+      // Always output exact 512x512 (encodeStaticFrame scales captured bitmaps smoothly) so every sticker fits WhatsApp's Tray!
+      const sides = SAMPLE_SIDES;
       const fpsList = FPS_LIST.filter((x) => x <= captureFps);
       const distinct = {};
       for (const f of fpsList) {
@@ -914,9 +921,12 @@
       const sample = Array.from({ length: M }, (_, i) => uniq[Math.min(uniq.length - 1, Math.floor(((i + ((i * 0.618) % 1)) * uniq.length) / M))]);
       const sampleBytes = {};
       let done = 0;
+      const opaqueVideo = visual.kind === "video" && mode === "recortar";
       for (const side of sides) {
         const canvas = new OffscreenCanvas(side, side);
-        const ctx = canvas.getContext("2d");
+        const ctx = canvas.getContext("2d", { alpha: !opaqueVideo });
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
         sampleBytes[side] = {};
         for (const q of [Q_BY_SIDE[side], Q_MID, Q_MIN]) {
           if (sampleBytes[side][q] != null) continue;
@@ -924,7 +934,7 @@
           for (const f of sample) { checkAbort(signal); sum += (await encodeStaticFrame(f.bmp, q, canvas, ctx)).payload.length; }
           sampleBytes[side][q] = sum / sample.length;
         }
-        prog("Optimizing 30fps quality…", 0.8 + (0.2 * ++done) / sides.length);
+        prog("Optimizing 24–30fps quality…", 0.8 + (0.2 * ++done) / sides.length);
       }
       const overhead = 32; // cabecera ANMF + chunk
       const cells = [];
@@ -938,17 +948,18 @@
         const est = (bHi + overhead) * n + 400;
         const estMid = (bMid + overhead) * n + 400;
         const estMin = (bLo + overhead) * n + 400;
-        // Estimate the WebP quality at which (side, fps) comfortably fits SAFE_BYTES so 30fps isn't needlessly dropped to 15fps.
         const bTarget = Math.max(0, (SAFE_BYTES - 400) / Math.max(1, n) - overhead);
         let qEst = Q_MIN;
         if (bHi <= bTarget) qEst = qHi;
         else if (bMid <= bTarget) qEst = Q_MID + ((bTarget - bMid) / Math.max(1, bHi - bMid)) * (qHi - Q_MID);
         else if (bLo <= bTarget) qEst = Q_MIN + ((bTarget - bLo) / Math.max(1, bMid - bLo)) * (Q_MID - Q_MIN);
-        const estado = (est <= SAFE_BYTES || (estMid <= SAFE_BYTES && qEst >= 0.28)) ? "ok" : estMin <= MAX_STICKER_BYTES ? "baja" : "no";
+        const fitsTray = estMin <= MAX_STICKER_BYTES;
+        // Prefer 24–30 FPS whenever it fits under WhatsApp's 500 KB tray limit instead of dropping to 8–12 FPS.
+        const estado = (est <= SAFE_BYTES || (fitsTray && (fps >= 24 || (estMid <= SAFE_BYTES && qEst >= 0.18)))) ? "ok" : fitsTray ? "baja" : "no";
         cells.push({ side, fps, est: Math.round(est), estMin: Math.round(estMin), qEst: +qEst.toFixed(2), estado, score: score(side, fps, qEst) });
       }
       const pick = (st) => cells.filter((c) => c.estado === st).sort((x, y) => y.score - x.score)[0];
-      const auto = pick("ok") || pick("baja") || null;
+      const auto = pick("ok") || pick("baja") || cells.find((c) => c.side === SIDE && c.fps === 6) || null;
       const an = { ...base, frames, captureFps, captureSide, sampleBytes, distinct, cells, auto, ms: Math.round(performance.now() - t0) };
       log("info", "analizar:resultado", {
         ms: an.ms, captureFps, captureSide, distintos: distinct, muestra: M,
@@ -1009,7 +1020,23 @@
     }
 
     const exifMeta = await stickerMeta({ packName, publisher, soundSha });
-    const w = await encodeWebp(an, side, fps, exifMeta, { onProgress: prog, signal, syncMs, still: false });
+    let w = null;
+    if (an.visual.kind === "image") {
+      w = await encodeWebp(an, SIDE, fps, exifMeta, { onProgress: prog, signal, syncMs, still: false });
+    } else {
+      const fpsTry = [fps, ...FPS_LIST.filter((f) => f < fps)];
+      let lastErr = null;
+      for (const tryFps of fpsTry) {
+        try {
+          w = await encodeWebp(an, SIDE, tryFps, exifMeta, { onProgress: prog, signal, syncMs, still: false });
+          break;
+        } catch (err) {
+          if (err && err.name === "AbortError") throw err;
+          lastErr = err;
+        }
+      }
+      if (!w) throw lastErr || new Error("Could not fit animated sticker under 500 KB WhatsApp tray limit");
+    }
     const info = {
       tipo: an.visual.kind, ajuste: an.fit,
       duracion: dur, duracionAudio: ogg && A ? Math.min(A.dur, dur) : 0, segundosAudio: ogg && A ? Math.max(1, Math.round(Math.min(A.dur, dur))) : 0,
