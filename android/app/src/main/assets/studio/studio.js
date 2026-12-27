@@ -230,6 +230,9 @@
   let dismissedUpdateTag = sessionStorage.getItem("ss_dismissed_update") || "";
 
   const WHATS_NEW_FLASH = {
+    "1.9.1": [
+      "Removed the 24 FPS cap on clips over 6.5s — animated and sound stickers now always target 30 FPS (falling back only if a clip exceeds WhatsApp's 500 KB limit)",
+    ],
     "1.9.0": [
       "Save to WhatsApp tray directly: add Audio Stickers (.opus Sticker Sounds on WhatsApp 2.26.48.10+) & Regular Stickers with zero logo padding",
       "Silky 24–30 FPS animated & audio stickers at full 512×512 (under 500 KB for WhatsApp)",

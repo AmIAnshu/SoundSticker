@@ -17,15 +17,15 @@
   const Q_MIN = 0.02;
   const Q_BY_SIDE = { 512: 0.62 };
 
-  // Strongly prioritize smooth 24–30 FPS at exact 512x512 while staying cleanly under 500 KB for WhatsApp Tray.
+  // Strongly prioritize 30 FPS at exact 512x512 while staying cleanly under 500 KB for WhatsApp Tray.
   const FPS_SCORE = { 30: 320, 24: 270, 20: 170, 16: 115, 12: 75, 10: 50, 8: 32, 6: 16 };
   function score(side, fps, qEst = 0.5) {
     return (FPS_SCORE[fps] || 0) + 28 * qEst;
   }
 
-  // Always capture at 24–30 FPS so stickers stay fluid up to the full 10s limit.
-  function captureFpsFor(dur) {
-    return dur <= 6.5 ? 30 : 24;
+  // Always capture at 30 FPS across the full 10s WhatsApp duration limit (falls back only if > 500 KB).
+  function captureFpsFor() {
+    return 30;
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -934,7 +934,7 @@
           for (const f of sample) { checkAbort(signal); sum += (await encodeStaticFrame(f.bmp, q, canvas, ctx)).payload.length; }
           sampleBytes[side][q] = sum / sample.length;
         }
-        prog("Optimizing 24–30fps quality…", 0.8 + (0.2 * ++done) / sides.length);
+        prog("Optimizing 30fps quality…", 0.8 + (0.2 * ++done) / sides.length);
       }
       const overhead = 32; // cabecera ANMF + chunk
       const cells = [];
@@ -1100,5 +1100,5 @@
   WAAS.create = create;
   WAAS.release = release;
   WAAS.limits = { SIDE, MAX_STICKER_BYTES, MAX_AUDIO_BYTES, SIDES, FPS_LIST };
-  WAAS._internals = { buildOggOpus, buildAnimatedWebp, buildStillWebp, fitTimeline, exifWhatsApp, readChunks, plan, sha256b64, score, computeDrawRect, drawFrame, sameFrameFp };
+  WAAS._internals = { buildOggOpus, buildAnimatedWebp, buildStillWebp, fitTimeline, exifWhatsApp, readChunks, plan, sha256b64, score, captureFpsFor, computeDrawRect, drawFrame, sameFrameFp };
 })();

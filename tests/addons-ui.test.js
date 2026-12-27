@@ -279,6 +279,9 @@ test("android convert.js targets 512x512 <= 500 KB tray limit and prioritizes 24
   assert.ok(limits.MAX_STICKER_BYTES <= 500_000, "Animated tray stickers must stay <= 500 KB");
   assert.ok(limits.MAX_AUDIO_BYTES <= 262_144, "Tray sticker sounds must stay <= 256 KB");
   assert.ok(limits.FPS_LIST.includes(30) && limits.FPS_LIST.includes(24), "FPS_LIST must include 30 and 24 FPS");
+  assert.equal(_internals.captureFpsFor(1), 30, "Short clips must capture at 30 FPS");
+  assert.equal(_internals.captureFpsFor(6.5), 30, "Mid clips must capture at 30 FPS");
+  assert.equal(_internals.captureFpsFor(10), 30, "Full 10s clips must capture at 30 FPS (no 24 FPS cap)");
   assert.ok(_internals.score(512, 24, 0.12) > _internals.score(512, 16, 0.60), "24 FPS must outrank lower FPS");
   assert.ok(_internals.score(512, 30, 0.12) > _internals.score(512, 24, 0.60), "30 FPS must outrank 24 FPS");
 });

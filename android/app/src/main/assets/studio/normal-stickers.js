@@ -201,7 +201,7 @@
   }
 
   async function encodeSilentAnimatedWebpFromFile(file, kind, fitMode, onProgress) {
-    // Prefer WAAS's high-FPS (24–30 fps) hardware playback pipeline when available!
+    // Prefer WAAS's 30 fps hardware playback pipeline when available!
     if (window.WAAS?.analyze && window.WAAS?.create && window.WAAS?.release) {
       let dur = 5;
       if (kind === "video" && window.WAAS.probeVideo) {
@@ -217,7 +217,7 @@
         onProgress: (msg) => onProgress?.(msg),
       });
       try {
-        const pick = an.auto || { side: ANIM_SIDE, fps: 24 };
+        const pick = an.auto || { side: ANIM_SIDE, fps: 30 };
         const res = await window.WAAS.create(an, {
           side: pick.side,
           fps: pick.fps,
